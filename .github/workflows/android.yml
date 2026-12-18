@@ -55,6 +55,7 @@ jobs:
           java -version
           buildozer --version
           test -x "$ANDROID_HOME/build-tools/35.0.0/aidl"
+          
 
       - name: Build debug APK
         run: buildozer -v android debug
