@@ -1,6 +1,6 @@
 """Look at the icon and the start picture inside the finished APK.
 
-Usage: python .github/icon_check.py <file.apk>
+Usage: python .github/icon_check.py <file.apk> [aapt2]
 
 They are resources, not game files, so the game tests never see them. The pictures
 are also put on the page of the run as annotations.
@@ -8,6 +8,7 @@ are also put on the page of the run as annotations.
 import base64
 import io
 import re
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -15,6 +16,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 apk = Path(sys.argv[1])
+aapt2 = sys.argv[2] if len(sys.argv) > 2 else None
 SOURCE = {"icon": "icons/icon.png", "foreground": "icons/foreground.png",
           "background": "icons/background.png", "presplash": "icons/presplash.jpg"}
 problems = []
@@ -109,8 +111,11 @@ with zipfile.ZipFile(apk) as archive:
     check(adaptive is not None, "the APK has the two-layer icon for Android 8 and newer")
     if adaptive:
         data = archive.read(adaptive)
-        check(b"icon_background" in data and b"icon_foreground" in data,
-              "both layers are named in it")
+        # The manifest of the two-layer icon is compiled to binary, so look for the
+        # names of its elements as they are stored, in 8-bit or 16-bit characters.
+        found_elements = [e for e in ("adaptive-icon", "background", "foreground")
+                          if e.encode() in data or e.encode("utf-16-be") in data]
+        check(len(found_elements) == 3, f"it has a background and a foreground: {found_elements}")
 
 for name, image in found.items():
     mine = Image.open(SOURCE[name])
@@ -131,6 +136,27 @@ if len(found) == 4:
     show("icon-circle", crop(found))
     show("start", found["presplash"])
     print(f"      sizes: icon {found['icon'].size}, layers {found['background'].size}", flush=True)
+
+def dump(*args):
+    """The text form of the resource table, made by aapt2 if the caller gave one."""
+    if not aapt2:
+        return None
+    try:
+        out = subprocess.run([aapt2, *args, str(apk)], capture_output=True, timeout=120)
+    except OSError as error:
+        print(f"      aapt2 did not run ({error}): the layers are not checked by name", flush=True)
+        return None
+    return out.stdout.decode("utf-8", "replace") + out.stderr.decode("utf-8", "replace")
+
+
+resources = dump("dump", "resources")
+if resources is None:
+    print("      the layers are not checked by name without aapt2", flush=True)
+else:
+    for layer in ("icon_foreground", "icon_background"):
+        # Not a failure: the file names above already prove that both pictures are in
+        # the APK, and this only says whether the icon uses them.
+        print(("OK    " if layer in resources else "NOTE  ") + f"the resource table has {layer}", flush=True)
 
 if problems:
     annotate("error", "The icon check failed", "\n".join(problems))

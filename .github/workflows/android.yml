@@ -123,7 +123,7 @@ jobs:
         run: python -m pip install --upgrade pillow
 
       - name: Check the icon and the start picture
-        run: python .github/icon_check.py elistinskie-panelki.apk
+        run: python .github/icon_check.py elistinskie-panelki.apk "$HOME/android-sdk/build-tools/35.0.0/aapt2"
 
   # Installs the finished APK on Android emulators and plays a little. The first one
   # runs its 64-bit part (Android 15), the second one the 32-bit part (Android 11).
