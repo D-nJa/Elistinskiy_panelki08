@@ -141,7 +141,8 @@ class NinetiesTest(unittest.TestCase):
     def test_the_sky_survives_an_empty_forecast(self):
         """The widget starts before the game says a word: an empty forecast must not crash."""
         source = (Path(__file__).with_name("sky.py")).read_text(encoding="utf-8")
-        self.assertIn('words[-1] if words else ""', source)
+        self.assertIn("weather = weather or {}", source)   # the widget starts with no forecast at all
+        self.assertNotIn(".split()[-1]", source)          # the line that crashed the app
         # And the same line, copied as it is, works for every shape of the answer.
         import re
         namespace = {}
@@ -164,3 +165,20 @@ class NinetiesTest(unittest.TestCase):
             for command in ("гараж", "моя машина", "тюнинг"):
                 self.assertTrue(game.send(command)["picture"].endswith("car12.jpg"), command)
             game.close()
+
+    def test_the_screen_is_styled_not_dumped(self):
+        """The answer gets a title, the money shines gold, the state goes to the chips."""
+        import pretty
+        text = "Элистинские панельки\nВечер · 17:03 · 22.12\n5 000 ₽\n100%  100/100\nСнег · -4°C"
+        values, rest = pretty.chips(text)
+        self.assertIn(("5 000 ₽", "money"), values)
+        self.assertNotIn("5 000 ₽", rest)
+        markup = pretty.format_answer(rest)
+        self.assertIn("[size=19]", markup)          # the title is bigger
+        self.assertIn("[color=93A3AC]", markup)     # the state line is muted
+        self.assertNotIn("5 000 ₽", markup)
+        # Buttons go two in a row, and a screen with one button keeps it wide.
+        self.assertEqual([len(row) for row in pretty.rows_for([1, 2, 3, 4, 5])], [2, 2, 1])
+        self.assertEqual(pretty.rows_for(["Меню"]), [["Меню"]])
+        # Nothing of the engine text can break the markup.
+        self.assertIn("&bl;", pretty.format_answer("Встреча [id1|Петя] в 18:00"))

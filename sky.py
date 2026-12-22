@@ -20,12 +20,13 @@ from symbols import markup
 
 # Zenith and horizon for every time of day: dark enough for the text to stay readable.
 PALETTE = {
-    "morning": ("#16273A", "#2E5A66"),
-    "day": ("#123039", "#2F7070"),
-    "evening": ("#2A1D2E", "#6A3F38"),
+    "morning": ("#152434", "#2A4E58"),
+    "day": ("#12262E", "#2A5A5E"),
+    "evening": ("#261C2A", "#5C3A33"),
     "night": ("#070D15", "#12222F"),
 }
-BANDS = 24  # the sky is a gradient of flat bands: cheaper and safer than a mesh
+ACCENT = (0.851, 0.651, 0.341, 1)  # the warm lamp of the game: #D9A657
+BANDS = 40  # the sky is a gradient of flat bands: cheaper and safer than a mesh
 # Elista on the horizon: panel houses, the golden hurul, camels on the steppe.
 SKYLINE = Path(__file__).with_name("pictures") / "elista_sky.png"
 TINT = {"morning": (0.92, 0.95, 1, 0.92), "day": (1, 1, 1, 0.92),
@@ -55,7 +56,7 @@ class Sky(BoxLayout):
     """A band of sky with the name of the game and the forecast in it."""
 
     def __init__(self, **kwargs):
-        super().__init__(orientation="vertical", size_hint_y=None, height=dp(104), **kwargs)
+        super().__init__(orientation="vertical", size_hint_y=None, height=dp(92), **kwargs)
         self.period, self.effect, self.rng = "night", "clear", random.Random(7)
         self.band_colours, self.band_rects = [], []
         self.movers, self.particles = [], InstructionGroup()
@@ -63,29 +64,31 @@ class Sky(BoxLayout):
             for _ in range(BANDS):
                 self.band_colours.append(Color(0, 0, 0, 1))
                 self.band_rects.append(Rectangle())
+            self.glow_colour = Color(1, 1, 1, 0.10)
+            self.glow = Ellipse(size=(dp(90), dp(90)))
             self.orb_colour = Color(1, 1, 1, 0.85)
-            self.orb = Ellipse(size=(dp(22), dp(22)))
+            self.orb = Ellipse(size=(dp(20), dp(20)))
             self.star_colour = Color(1, 1, 1, 0.7)
-            self.stars = [Ellipse(size=(dp(2), dp(2))) for _ in range(9)]
+            self.stars = [Ellipse(size=(dp(1.6), dp(1.6))) for _ in range(6)]
             self.cloud_colour = Color(0.75, 0.8, 0.85, 0.12)
-            self.clouds = [Ellipse() for _ in range(3)]
+            self.clouds = [Ellipse() for _ in range(2)]
             self.skyline_colour = Color(1, 1, 1, 0.92)
             self.skyline = Rectangle(source=str(SKYLINE)) if SKYLINE.exists() else None
             if self.skyline:
                 self.skyline.texture = None  # loaded once the widget has a size
             if self.skyline:
                 self.canvas.add(self.skyline)
+            self.edge_colour = Color(*ACCENT)
+            self.edge = Line(width=dp(1.2))
+            self.canvas.add(self.edge)
             self.canvas.add(self.particles)
         self.bind(pos=self.draw, size=self.draw)
         Window.bind(on_resize=self.draw)
-        self.title = Label(text="[b]ЭЛИСТИНСКИЕ ПАНЕЛЬКИ[/b]", markup=True, font_size="18sp",
-                           size_hint_y=None, height=dp(28), color=get_color_from_hex("#F5F7F8"))
-        self.note = Label(text="", markup=True, font_size="12sp", size_hint_y=None,
-                          height=dp(32), color=get_color_from_hex("#D6DEE4"), halign="center",
-                          valign="middle", padding=(dp(8), 0))
-        self.note.bind(width=lambda instance, value: setattr(instance, "text_size", (value - dp(16), None)))
+        self.title = Label(text="[b]ЭЛИСТИНСКИЕ ПАНЕЛЬКИ[/b]", markup=True, font_size=dp(17),
+                           size_hint_y=None, height=dp(30), color=get_color_from_hex("#F5F7F8"),
+                           halign="left", valign="middle", padding=(dp(15), 0))
+        self.title.bind(width=lambda instance, value: setattr(instance, "text_size", (value - dp(30), None)))
         self.add_widget(self.title)
-        self.add_widget(self.note)
         self.draw()
         self.set_weather({})
         Clock.schedule_interval(self.tick, 1 / 30)
@@ -100,10 +103,6 @@ class Sky(BoxLayout):
         if new != self.effect:
             self.effect = new
             self.build_particles()
-        words = (weather.get("name") or "").split()
-        name = words[-1] if words else ""
-        text = " • ".join(x for x in (name, forecast) if x) or "сохранение на устройстве"
-        self.note.text = markup("ОФФЛАЙН • " + text)
         self.draw()
 
     def draw(self, *_):
@@ -118,18 +117,20 @@ class Sky(BoxLayout):
             rect.size = (width, band + 1)
         # The sun, or the moon and a few stars.
         day = self.period in ("morning", "day")
-        self.orb_colour.rgba = get_color_from_hex("#FFD27A") + [0.85] if day else [0.92, 0.94, 0.86, 0.8]
-        self.orb.pos = (x + width - dp(58), y + height - dp(46))
+        self.orb_colour.rgba = get_color_from_hex("#FFD27A") + [0.9] if day else [0.92, 0.94, 0.86, 0.85]
+        self.glow_colour.rgba = get_color_from_hex("#FFD27A") + [0.13] if day else [0.85, 0.9, 1, 0.08]
+        self.orb.pos = (x + width - dp(52), y + height - dp(42))
+        self.glow.pos = (self.orb.x - dp(35), self.orb.y - dp(35))
+        self.edge.points = [x + dp(12), y, x + width - dp(12), y]
         for index, star in enumerate(self.stars):
             star.size = (dp(2), dp(2))
             star.pos = (x + width * (0.55 + 0.05 * index), y + height * (0.62 + 0.04 * (index % 4)))
-        self.star_colour.a = 0.0 if day else 0.75
+        self.star_colour.a = 0.0 if day else 0.55
         cloudy = self.effect in ("clouds", "rain", "storm", "snow", "fog")
         for index, cloud in enumerate(self.clouds):
-            cloud.size = (width * 0.38, dp(16))
-            cloud.pos = (x + width * (0.05 + 0.31 * index), y + height * (0.46 + 0.13 * (index % 2)))
-            cloud.size = (width * 0.38, dp(16)) if cloudy else (0, 0)
-        self.cloud_colour.a = 0.16 if cloudy else 0.0
+            cloud.size = (width * 0.44, dp(13)) if cloudy else (0, 0)
+            cloud.pos = (x + width * (0.06 + 0.44 * index), y + height * (0.50 + 0.14 * (index % 2)))
+        self.cloud_colour.a = 0.10 if cloudy else 0.0
         for mover in self.movers:
             mover["x"] = min(max(mover["x"], 0), width)
         self.place_movers()
@@ -175,39 +176,39 @@ class Sky(BoxLayout):
         self.movers = []
         width, height = max(self.width, dp(200)), max(self.height, dp(104))
         kind = self.effect
-        count = {"snow": 46, "storm": 54, "rain": 46, "wind": 26, "fog": 5, "heat": 12}.get(kind, 0)
+        count = {"snow": 26, "storm": 30, "rain": 26, "wind": 14, "fog": 4, "heat": 8}.get(kind, 0)
         for index in range(count):
             x = self.rng.uniform(0, width)
             y = self.rng.uniform(0, height)
             if kind in ("storm", "rain"):
                 length = dp(self.rng.uniform(8, 15))
                 speed = -dp(self.rng.uniform(420, 620))
-                self.particles.add(Color(0.72, 0.84, 0.95, 0.5))
+                self.particles.add(Color(0.72, 0.84, 0.95, 0.32))
                 self.particles.add(mover := Line(width=dp(1.1)))
                 self.movers.append({"kind": "rain", "instr": mover, "x": x, "y": y,
                                     "vx": -dp(60), "vy": speed, "length": length})
             elif kind == "snow":
-                size = dp(self.rng.uniform(2, 4))
-                self.particles.add(Color(1, 1, 1, self.rng.uniform(0.55, 0.95)))
+                size = dp(self.rng.uniform(1.4, 2.8))
+                self.particles.add(Color(1, 1, 1, self.rng.uniform(0.35, 0.75)))
                 self.particles.add(mover := Ellipse(size=(size, size)))
                 self.movers.append({"kind": "snow", "instr": mover, "x": x, "y": y,
                                     "vx": 0, "vy": -dp(self.rng.uniform(18, 45)),
                                     "drift": self.rng.uniform(8, 26), "phase": self.rng.uniform(0, 6)})
             elif kind == "wind":
                 length = dp(self.rng.uniform(14, 40))
-                self.particles.add(Color(0.85, 0.9, 0.95, self.rng.uniform(0.12, 0.3)))
+                self.particles.add(Color(0.85, 0.9, 0.95, self.rng.uniform(0.08, 0.2)))
                 self.particles.add(mover := Line(width=dp(1)))
                 self.movers.append({"kind": "wind", "instr": mover, "x": x, "y": y,
                                     "vx": -dp(self.rng.uniform(180, 340)), "vy": 0, "length": length})
             elif kind == "fog":
                 size = dp(self.rng.uniform(90, 150))
-                self.particles.add(Color(0.85, 0.9, 0.93, 0.05))
+                self.particles.add(Color(0.85, 0.9, 0.93, 0.035))
                 self.particles.add(mover := Ellipse(size=(size, size * 0.35)))
                 self.movers.append({"kind": "fog", "instr": mover, "x": x, "y": self.rng.uniform(0, height),
                                     "vx": -dp(self.rng.uniform(6, 16)), "vy": 0})
             elif kind == "heat":
                 size = dp(self.rng.uniform(1.5, 3))
-                self.particles.add(Color(1, 0.94, 0.7, 0.35))
+                self.particles.add(Color(1, 0.94, 0.7, 0.22))
                 self.particles.add(mover := Ellipse(size=(size, size)))
                 self.movers.append({"kind": "snow", "instr": mover, "x": x, "y": y,
                                     "vx": 0, "vy": dp(self.rng.uniform(10, 22)),
