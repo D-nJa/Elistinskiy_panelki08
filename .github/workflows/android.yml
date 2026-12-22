@@ -121,10 +121,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - api-level: 30
-            target: default
           - api-level: 35
-            target: google_apis
+            gpu: swiftshader_indirect
+          - api-level: 35
+            gpu: swangle_indirect
+          - api-level: 34
+            gpu: swiftshader_indirect
+          - api-level: 30
+            gpu: swiftshader_indirect
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -148,43 +152,22 @@ jobs:
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api-level }}
-          target: ${{ matrix.target }}
+          target: google_apis
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim
           arch: x86_64
           profile: pixel_6
           ram-size: 3072M
           script: |
             python3 -u .github/resume_experiment.py apk/*.apk shots 2>&1 | tee test.log
 
-      - name: TEMPORARY show results
+      - name: TEMPORARY show log
         if: always()
-        run: |
-          {
-            BT="$(ls -d "$ANDROID_HOME"/build-tools/3* | sort -V | tail -1)"
-            ls -la apk; "$BT/apksigner" verify --print-certs apk/*.apk
-            "$BT/aapt2" dump badging apk/*.apk | grep -E "^package|dkVersion|native-code|launchable|uses-permission|application-label:"
-            unzip -l apk/*.apk | grep -E "lib/|assets/" | awk '{print $1, $4}' | sort -k2 | head -60
-          } > apk.log 2>&1 || true
-          python3 - <<'E'
-          import base64, glob, io, os
-          from PIL import Image
-          esc = lambda s: s.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-          t = open('apk.log', encoding='utf-8', errors='replace').read()
-          print('::notice title=apk::' + esc(t[:3900]))
-          if os.path.exists('test.log'):
-              t = open('test.log', encoding='utf-8', errors='replace').read()
-              print('::notice title=log-head::' + esc(t[:3900]))
-              if len(t) > 3900:
-                  print('::notice title=log-tail::' + esc(t[-3900:]))
-          out = []
-          for f in sorted(glob.glob('shots/*.png')):
-              im = Image.open(f).convert('RGB'); im = im.resize((360, round(im.height * 360 / im.width)), Image.LANCZOS)
-              b = io.BytesIO(); im.save(b, 'WEBP', quality=45, method=6)
-              d = base64.b64encode(b.getvalue()).decode()
-              n = os.path.basename(f)[:-4]
-              for k in range(0, len(d), 4000):
-                  out.append((f'{n}.{k // 4000}', d[k:k + 4000]))
-          kinds = ['warning', 'error', 'notice']
-          for i, (n, d) in enumerate(out[:28]):
-              print(f'::{kinds[i // 10]} title=img {n}::{d}')
-          print('chunks', len(out))
-          E
+        run: python3 .github/show_results.py log 0
+
+      - name: TEMPORARY show more of the log
+        if: always()
+        run: python3 .github/show_results.py log 1
+
+      - name: TEMPORARY show screenshots
+        if: always()
+        run: python3 .github/show_results.py images
