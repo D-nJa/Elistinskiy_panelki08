@@ -17,7 +17,8 @@ from PIL import Image
 
 PACKAGE = "ru.panelki.elistinskiepanelki"
 ACTIVITY = PACKAGE + "/org.kivy.android.PythonActivity"
-BUTTON, SEND = (0x26, 0x37, 0x46), (0x28, 0x7A, 0x70)
+# The paper button of the poster interface and the stamp of the send button.
+BUTTON, SEND = (0xE0, 0xCE, 0xA8), (0x9C, 0x6A, 0x16)
 STEP = 4  # the screenshot is examined in cells of 4x4 pixels
 
 # Set from the command line in main(). The update check imports this file and

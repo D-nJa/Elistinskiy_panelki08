@@ -32,7 +32,9 @@ from symbols import markup
 # Плакат девяностых: бумага, тушь, ржавчина и тёмное золото. Тень жёсткая, рамки толстые.
 COLOURS = {
     "paper": "#EFE3C8",
-    "paper_dark": "#E0CEA8",
+    "paper_dark": "#E0CEA8",     # кнопки: тёплая бумага, на тон темнее карточек
+    "paper_press": "#CDB890",
+    "stamp": "#9C6A16",          # сургучная печать: кнопка отправки
     "ink": "#2A1E12",
     "ink_soft": "#6E5C43",
     "rust": "#A6402A",
@@ -79,7 +81,7 @@ class CardLabel(Rounded, Label):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.build_panel(colour("paper", 0.97), colour("ink"))
+        self.build_panel(colour("paper"), colour("ink"))
 
 
 class PanelButton(Rounded, Button):
@@ -100,16 +102,16 @@ class PanelButton(Rounded, Button):
         kwargs.setdefault("color", colour("paper") if primary else colour("ink"))
         super().__init__(**kwargs)
         self.primary = primary
-        self.build_panel(colour("rust") if primary else colour("paper", 0.97), colour("ink"))
+        self.build_panel(colour("stamp") if primary else colour("paper_dark"), colour("ink"))
         self.bind(state=self.paint_state)
         self.bind(width=lambda instance, value: setattr(instance, "text_size", (value - dp(14), None)))
 
     def paint_state(self, *_):
         pressed = self.state == "down"
         if self.primary:
-            self.fill_colour.rgba = colour("ink") if pressed else colour("rust")
+            self.fill_colour.rgba = colour("ink") if pressed else colour("stamp")
         else:
-            self.fill_colour.rgba = colour("paper_dark") if pressed else colour("paper", 0.97)
+            self.fill_colour.rgba = colour("paper_press") if pressed else colour("paper_dark")
         # Нажали — тень пропала, кнопка легла на бумагу.
         self.shadow_colour.a = 0.0 if pressed else 0.5
 
@@ -129,7 +131,7 @@ class PanelInput(Rounded, TextInput):
         kwargs.setdefault("font_size", sp(15))
         kwargs.setdefault("padding", [dp(14), dp(13), dp(14), dp(13)])
         super().__init__(**kwargs)
-        self.build_panel(colour("paper", 0.97), colour("ink"))
+        self.build_panel(colour("paper"), colour("ink"))
 
 
 CHIP_COLOURS = {"money": "#9C6A16", "health": "#A6402A", "energy": "#3E6B63", "weather": "#6E5C43"}
@@ -145,7 +147,7 @@ class Chip(Rounded, Label):
                          size_hint=(None, None), height=dp(32), halign="center", valign="middle",
                          padding=(dp(11), 0),
                          color=get_color_from_hex(CHIP_COLOURS.get(kind, "#6E5C43")), **kwargs)
-        self.build_panel(colour("paper", 0.97), colour("ink"))
+        self.build_panel(colour("paper"), colour("ink"))
         self.bind(texture_size=self.fit_text)
 
     def fit_text(self, *_):
@@ -197,7 +199,7 @@ class CarCard(Rounded, BoxLayout):
     def __init__(self, **kwargs):
         super().__init__(orientation="vertical", size_hint_y=None, height=0,
                          padding=(dp(16), dp(9)), **kwargs)
-        self.build_panel(colour("paper", 0.97), colour("rust"))
+        self.build_panel(colour("paper"), colour("rust"))
         self.name = Label(text="", markup=True, font_size=sp(17), bold=True, halign="left",
                           valign="middle", color=colour("ink"))
         self.note = Label(text="", markup=True, font_size=sp(13), halign="left", valign="middle",
