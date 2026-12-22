@@ -49,7 +49,7 @@ def format_answer(text):
     out = []
     head = lines[0]
     # Первая строка — название экрана: крупно, с золотой чертой под ним.
-    out.append(f"[b][size=20][color={RUST}]{shine(shout(head))}[/color][/size][/b]")
+    out.append(f"[b][size=18][color={RUST}]{shine(shout(head))}[/color][/size][/b]")
     out.append(f"[color={RUST}]————————[/color]")
     body = lines[1:]
     for index, line in enumerate(body):

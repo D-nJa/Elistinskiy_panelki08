@@ -27,12 +27,12 @@ from pretty import chips, format_answer, rows_for
 from sky import Sky
 
 BACKGROUND = Path(__file__).with_name("pictures") / "elista_bg.jpg"
-from symbols import markup
+from symbols import decorate, markup
 
 # Плакат девяностых: бумага, тушь, ржавчина и тёмное золото. Тень жёсткая, рамки толстые.
 COLOURS = {
-    "paper": "#EFE3C8",
-    "paper_dark": "#E0CEA8",     # кнопки: тёплая бумага, на тон темнее карточек
+    "paper": "#F4EAD4",
+    "paper_dark": "#DFCBA2",     # кнопки: тёплая бумага, на тон темнее карточек
     "paper_press": "#CDB890",
     "stamp": "#9C6A16",          # сургучная печать: кнопка отправки
     "ink": "#2A1E12",
@@ -261,7 +261,7 @@ class PanelkiApp(App):
 
         self.buttons_scroll = ScrollView(size_hint=(1, None), height=dp(200), do_scroll_x=False,
                                          bar_width=dp(3), scroll_type=["bars", "content"])
-        self.buttons_box = GridLayout(cols=1, spacing=dp(9), padding=(0, dp(4)), size_hint_y=None)
+        self.buttons_box = GridLayout(cols=1, spacing=dp(7), padding=(0, dp(4)), size_hint_y=None)
         self.buttons_box.bind(minimum_height=self.buttons_box.setter("height"))
         self.buttons_scroll.add_widget(self.buttons_box)
         root.add_widget(self.buttons_scroll)
@@ -269,7 +269,7 @@ class PanelkiApp(App):
         bottom = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(9))
         self.entry = PanelInput(hint_text="КОМАНДА", multiline=False)
         self.entry.bind(on_text_validate=lambda *_: self.send_typed())
-        send_btn = PanelButton(text="→", primary=True, size_hint_x=None, width=dp(56), font_size=sp(20))
+        send_btn = PanelButton(text=markup("→"), primary=True, size_hint_x=None, width=dp(56), font_size=sp(20))
         bottom.add_widget(self.entry)
         bottom.add_widget(send_btn)
         root.add_widget(bottom)
@@ -287,7 +287,9 @@ class PanelkiApp(App):
             # On older versions the app is shorter than the window and never gets under the bars.
             if insets and Window.height >= decor.getHeight():
                 top, bottom = insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetBottom()
-        self.layout.padding = (dp(12), dp(12) + top, dp(12), dp(12) + bottom)
+        # The sky is drawn behind the status bar, the rest of the screen keeps clear of it.
+        self.sky.height = dp(84) + top
+        self.layout.padding = (dp(10), 0, dp(10), dp(10) + bottom)
 
     def on_key(self, window, key, *_):
         """Android's Back button: the previous screen, and from the main menu out of the game."""
@@ -302,14 +304,14 @@ class PanelkiApp(App):
     def render(self, result):
         values, rest = chips(result.get("text", ""))
         self.status.show(values)
-        self.answer.text = markup(format_answer(rest))
+        self.answer.text = decorate(format_answer(rest))
         self.sky.set_weather(result.get("weather") or {})
         self.show_picture(result.get("picture"))
         self.card.show(result.get("car"))
         self.items = [item for row in result.get("buttons", []) for item in row]
         self.buttons_box.clear_widgets()
         for row in rows_for(self.items):
-            row_box = GridLayout(cols=max(1, len(row)), spacing=dp(9), size_hint_y=None, height=dp(52))
+            row_box = GridLayout(cols=max(1, len(row)), spacing=dp(7), size_hint_y=None, height=dp(48))
             for item in row:
                 btn = PanelButton(text=markup(item["label"].upper()))
                 btn.bind(on_release=lambda instance, data=item: self.send_button(data))
@@ -322,7 +324,7 @@ class PanelkiApp(App):
     def fit_scrolls(self, *_):
         """The buttons take the height they need, the answer takes the rest of the screen."""
         needed = self.buttons_box.minimum_height + dp(6)
-        limit = max(dp(140), Window.height * 0.52)
+        limit = max(dp(120), Window.height * 0.42)
         self.buttons_scroll.height = min(needed, limit)
 
     def on_resize(self, *_):

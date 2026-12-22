@@ -174,7 +174,7 @@ class NinetiesTest(unittest.TestCase):
         self.assertIn(("5 000 ₽", "money"), values)
         self.assertNotIn("5 000 ₽", rest)
         markup = pretty.format_answer(rest)
-        self.assertIn("[size=20]", markup)          # the title is bigger
+        self.assertIn("[size=18]", markup)          # the title is bigger
         self.assertIn("[color=A6402A]", markup)     # and it is the rust of the signboard
         self.assertIn("[color=6E5C43]", markup)     # the state line is muted
         self.assertNotIn("5 000 ₽", markup)

@@ -14,6 +14,7 @@ from kivy.graphics import Color, Ellipse, InstructionGroup, Line, Rectangle
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
+from kivy.uix.widget import Widget
 from kivy.utils import get_color_from_hex
 
 from symbols import markup
@@ -58,7 +59,7 @@ class Sky(BoxLayout):
     """A band of sky with the name of the game and the forecast in it."""
 
     def __init__(self, **kwargs):
-        super().__init__(orientation="vertical", size_hint_y=None, height=dp(92), **kwargs)
+        super().__init__(orientation="vertical", size_hint_y=None, height=dp(84), **kwargs)
         self.period, self.effect, self.rng = "night", "clear", random.Random(7)
         self.band_colours, self.band_rects = [], []
         self.movers, self.particles = [], InstructionGroup()
@@ -96,6 +97,8 @@ class Sky(BoxLayout):
                            size_hint_y=None, height=dp(32), color=PAPER,
                            halign="left", valign="middle", padding=(dp(15), 0))
         self.title.bind(width=lambda instance, value: setattr(instance, "text_size", (value - dp(30), None)))
+        # The signboard sits at the bottom of the sky, the town and the sun above it.
+        self.add_widget(Widget())
         self.add_widget(self.title)
         self.draw()
         self.set_weather({})

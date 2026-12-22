@@ -25,3 +25,13 @@ def markup(text):
     """Text for a label with markup=True, looking the same as the plain one."""
     text = escape_markup(text.replace("\ufe0f", "").replace("＋", "+"))
     return SPECIAL.sub(lambda m: f"[font={m.lastgroup}]{m[0]}[/font]", text)
+
+
+def decorate(text):
+    """Fonts for the emoji of a text that already carries Kivy markup.
+
+    markup() escapes everything, because it is given plain game text. The answer
+    of the screen has its own tags (bold, size, colour), so only the symbols are
+    wrapped here and the tags stay alive.
+    """
+    return SPECIAL.sub(lambda m: f"[font={m.lastgroup}]{m[0]}[/font]", text)
