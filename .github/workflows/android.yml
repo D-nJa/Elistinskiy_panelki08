@@ -154,10 +154,18 @@ jobs:
       - name: TEMPORARY show results
         if: always()
         run: |
+          {
+            BT="$(ls -d "$ANDROID_HOME"/build-tools/3* | sort -V | tail -1)"
+            ls -la apk; "$BT/apksigner" verify --print-certs apk/*.apk
+            "$BT/aapt2" dump badging apk/*.apk | grep -E "^package|dkVersion|native-code|launchable|uses-permission|application-label:"
+            unzip -l apk/*.apk | grep -E "lib/|assets/" | awk '{print $1, $4}' | sort -k2 | head -60
+          } > apk.log 2>&1 || true
           python3 - <<'E'
           import base64, glob, io, os
           from PIL import Image
           esc = lambda s: s.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          t = open('apk.log', encoding='utf-8', errors='replace').read()
+          print('::notice title=apk::' + esc(t[:3900]))
           if os.path.exists('test.log'):
               t = open('test.log', encoding='utf-8', errors='replace').read()
               print('::notice title=log-head::' + esc(t[:3900]))

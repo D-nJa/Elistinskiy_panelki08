@@ -30,7 +30,7 @@ python main.py
 
 ## Собрать debug APK
 
-Для Linux (Ubuntu/Debian) с JDK 17 и Buildozer:
+Нужен Android 7.0 или новее (ARM, 32 и 64 бита). Для Linux (Ubuntu/Debian) с JDK 17 и Buildozer:
 
 ```bash
 python -m pip install buildozer cython==0.29.36
@@ -38,6 +38,13 @@ buildozer android debug
 ```
 
 APK появится в `bin/`. Первый Android build обычно долгий: Buildozer загружает Android SDK/NDK и собирает Python/Kivy для устройства. Это длительность сборки, а не игрового этапа.
+
+Если сборка на компьютере остановилась на `Aidl not found`, это [ошибка Buildozer](https://github.com/kivy/buildozer/issues/2067): он не умеет ставить предварительные версии build-tools. Установи стабильную версию и повтори сборку:
+
+```bash
+SDK="$HOME/.buildozer/android/platform/android-sdk"
+"$SDK/tools/bin/sdkmanager" --sdk_root="$SDK" "build-tools;35.0.0"
+```
 
 ### Сборка через GitHub Actions с телефона
 
@@ -47,4 +54,12 @@ APK появится в `bin/`. Первый Android build обычно долг
 4. После завершения скачай артефакт `elistinskie-panelki-apk`.
 5. Установи APK на Android. Может понадобиться разрешить браузеру или файловому менеджеру установку приложений из этого источника.
 
+Workflow проверяет движок, собирает APK, ставит его на эмулятор Android и немного играет: смена, «Назад», клавиатура, перезапуск с сохранением. Если сборка не удалась, причина видна на странице запуска.
+
+Новый APK ставится поверх старого без потери прогресса: все сборки подписаны одним отладочным ключом `signing/debug.keystore`. Не удаляй его, иначе перед обновлением придётся удалить игру вместе с сохранением.
+
 Workflow создаёт debug APK для тестирования. Для публикации в Google Play нужна отдельная подписанная release-сборка или AAB.
+
+## Шрифты
+
+Эмодзи рисуются шрифтом [Twemoji](https://github.com/mrdrogdrog/twemoji-color-font) из папки `fonts`, лицензия лежит рядом. Если новый символ в игре выглядит пустым квадратом, добавь его в `PLAIN` в `symbols.py`.
