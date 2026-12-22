@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  actions: read   # TEMPORARY: for the older build of the update check
 
 jobs:
   build:
@@ -127,28 +126,18 @@ jobs:
 
   # Installs the finished APK on Android emulators and plays a little. The first one
   # runs its 64-bit part (Android 15), the second one the 32-bit part (Android 11).
-  # TEMPORARY: the third one installs it over the previous build and looks for the save.
   emulator:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
           - api-level: 35
             abi: arm64-v8a
-            name: arm64
-            script: .github/emulator_test.py apk/elistinskie-panelki.apk shots arm64-v8a
           - api-level: 30
             abi: armeabi-v7a
-            name: arm32
-            script: .github/emulator_test.py apk/elistinskie-panelki.apk shots armeabi-v7a
-          - api-level: 35
-            abi: arm64-v8a
-            name: update
-            old: true
-            script: .github/update_test.py old/elistinskie-panelki.apk apk/elistinskie-panelki.apk shots arm64-v8a
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -158,16 +147,6 @@ jobs:
         with:
           name: elistinskie-panelki.apk
           path: apk
-
-      # TEMPORARY: the APK of run 50968108104, the build the user already has.
-      - name: Download the older build
-        if: matrix.old
-        uses: actions/download-artifact@v8
-        with:
-          name: elistinskie-panelki.apk
-          path: old
-          run-id: 50968108104
-          github-token: ${{ github.token }}
 
       - name: Allow the emulator to use KVM
         run: |
@@ -186,12 +165,12 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 3072M
-          script: python3 -u ${{ matrix.script }}
+          script: python3 -u .github/emulator_test.py apk/elistinskie-panelki.apk shots ${{ matrix.abi }}
 
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: screenshots ${{ matrix.name }}
+          name: screenshots ${{ matrix.abi }}
           path: shots
           if-no-files-found: ignore
