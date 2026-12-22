@@ -147,3 +147,17 @@ class NinetiesTest(unittest.TestCase):
              "    return words[-1] if words else ''\n", namespace)
         self.assertEqual(namespace["name"]({}), "")
         self.assertEqual(namespace["name"]({"name": "🌇 Вечер"}), "Вечер")
+
+    def test_cars_have_pictures_on_their_screens(self):
+        """The dealer card, the garage and the tuning shop show the car of the moment."""
+        with tempfile.TemporaryDirectory() as save_dir:
+            game = OfflineGame(save_dir)
+            game.send("меню")
+            game.db.execute("UPDATE players SET cash=200000 WHERE id=1")
+            game.db.commit()
+            self.assertTrue(game.send("автосалон")["picture"].endswith("car1.jpg"))
+            game.send("купить авто 12")
+            game.send("подтвердить")
+            for command in ("гараж", "моя машина", "тюнинг"):
+                self.assertTrue(game.send(command)["picture"].endswith("car12.jpg"), command)
+            game.close()

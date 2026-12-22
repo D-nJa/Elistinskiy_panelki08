@@ -72,6 +72,13 @@ class OfflineGame:
         """The picture above the answer and, when the screen is about the car, the car itself."""
         import view442
         scene = "privategarage" if command == "гараж" else "garage" if command in ("сто", "@ask сто") else view442.scene.get(command)
+        # The dealer and the market show the model that is on the screen right now:
+        # "@car513 12" is the card of model 12, "@cat 0 12 автосалон" is the same card older versions send.
+        parts = command.split()
+        pick = parts[1] if command.startswith("@car513 ") and len(parts) > 1 else \
+            parts[2] if command.startswith("@cat ") and len(parts) > 2 else ""
+        if pick.isdigit() and pick != "0" and f"car{pick}" in self.pictures:
+            return {"picture": str(self.pictures[f"car{pick}"]), "car": None}
         car = self.car_card() if command in CAR_SCREENS else None
         if car and car["file"] in self.pictures:
             return {"picture": str(self.pictures[car["file"]]), "car": None}
