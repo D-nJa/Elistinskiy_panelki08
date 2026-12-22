@@ -31,7 +31,14 @@ def adb(*args, binary=False):
 
 
 def screen():
-    return Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", binary=True))).convert("RGB")
+    for _ in range(10):
+        data = adb("exec-out", "screencap", "-p", binary=True)
+        start = data.find(b"\x89PNG")  # newer Android versions can put a warning before the picture
+        if start >= 0:
+            return Image.open(io.BytesIO(data[start:])).convert("RGB")
+        print("no screenshot:", data[:300], flush=True)
+        time.sleep(3)
+    sys.exit("This emulator makes no screenshots")
 
 
 def boxes(image, colour):
@@ -88,11 +95,15 @@ def check(condition, message):
 
 
 def close_dialogs():
-    """A slow emulator likes to say that its launcher is not responding, right over the game."""
-    windows = adb("shell", "dumpsys", "window", "windows")
-    for name in set(re.findall(r"Application Not Responding: ([\w.]+)", windows)) - {PACKAGE}:
-        print("not responding, stopped:", name, flush=True)
-        adb("shell", "am", "force-stop", name)
+    """A slow emulator likes to say that its launcher is not responding, right over the game: press "Wait"."""
+    names = set(re.findall(r"Application Not Responding: ([\w.]+)", adb("shell", "dumpsys", "window", "windows")))
+    if names:
+        adb("shell", "uiautomator", "dump", "/data/local/tmp/ui.xml")
+        layout = adb("shell", "cat", "/data/local/tmp/ui.xml")
+        button = re.search(r'id/aerr_wait"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', layout)
+        print("not responding:", *names, "| Wait button:", button and button.groups(), flush=True)
+        if button:
+            tap([int(v) for v in button.groups()])
 
 
 def wait_for(condition, seconds):
