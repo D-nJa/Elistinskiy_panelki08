@@ -6,6 +6,7 @@ few canvas instructions and moved by one clock tick, so the effects cost little.
 """
 import math
 import random
+from pathlib import Path
 
 from kivy.clock import Clock
 from kivy.core.window import Window
@@ -25,6 +26,10 @@ PALETTE = {
     "night": ("#070D15", "#12222F"),
 }
 BANDS = 24  # the sky is a gradient of flat bands: cheaper and safer than a mesh
+# Elista on the horizon: panel houses, the golden hurul, camels on the steppe.
+SKYLINE = Path(__file__).with_name("pictures") / "elista_sky.png"
+TINT = {"morning": (0.92, 0.95, 1, 0.92), "day": (1, 1, 1, 0.92),
+        "evening": (1, 0.88, 0.78, 0.95), "night": (0.5, 0.58, 0.7, 0.9)}
 
 
 def effect(sky):
@@ -64,6 +69,12 @@ class Sky(BoxLayout):
             self.stars = [Ellipse(size=(dp(2), dp(2))) for _ in range(9)]
             self.cloud_colour = Color(0.75, 0.8, 0.85, 0.12)
             self.clouds = [Ellipse() for _ in range(3)]
+            self.skyline_colour = Color(1, 1, 1, 0.92)
+            self.skyline = Rectangle(source=str(SKYLINE)) if SKYLINE.exists() else None
+            if self.skyline:
+                self.skyline.texture = None  # loaded once the widget has a size
+            if self.skyline:
+                self.canvas.add(self.skyline)
             self.canvas.add(self.particles)
         self.bind(pos=self.draw, size=self.draw)
         Window.bind(on_resize=self.draw)
@@ -120,6 +131,28 @@ class Sky(BoxLayout):
         for mover in self.movers:
             mover["x"] = min(max(mover["x"], 0), width)
         self.place_movers()
+        self.place_skyline()
+
+    def place_skyline(self):
+        """The town sits on the horizon line: as wide as the widget."""
+        rect = self.skyline
+        if not rect or not self.width:
+            return
+        if not rect.texture:
+            rect.texture = self._load_skyline()
+        if not rect.texture:
+            return
+        x, y = self.pos
+        rect.size = (self.width, max(dp(24), self.height * 0.66))
+        rect.pos = (x, y)
+        self.skyline_colour.rgba = TINT.get(self.period, (1, 1, 1, 0.9))
+
+    def _load_skyline(self):
+        from kivy.core.image import Image as CoreImage
+        try:
+            return CoreImage(str(SKYLINE)).texture
+        except Exception:
+            return None
 
     def place_movers(self):
         width, height = self.size

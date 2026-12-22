@@ -2,7 +2,6 @@ import region44
 import play43
 import key411
 import labor
-import vault
 import tuning
 import plates08 as plates
 import manage378 as gm
@@ -229,7 +228,6 @@ def dispatch(c,i,text,payload,t,game,raw=None):
  # Refresh needs and enforce account restrictions through the existing engine.
  import bank42
  bank42.settle(c,i,t)
- vault.settle(c,t)
  def info():return q('SELECT * FROM players JOIN life USING(id) JOIN residents ON players.id=residents.uid JOIN ledger ON players.id=ledger.uid JOIN member ON players.id=member.id WHERE players.id=?',(i,)).fetchone()
  import core401
  r=core401.quick(c,i,t,'карточка' if cmd=='профиль' else cmd)
@@ -333,9 +331,6 @@ def dispatch(c,i,text,payload,t,game,raw=None):
  if cmd=='недвижимость' or cmd.startswith('@flat '):
   import estate
   return estate.ui(c,i,t,r,cmd[6:] if cmd.startswith('@flat ') else 'home',finish,bool(selected))
- if cmd in ('госномера','номера','госномер') or cmd.startswith('@box '):return vault.ui(c,i,t,r,cmd[5:] if cmd.startswith('@box ') else 'home',finish,bool(selected))
- if cmd.startswith('@reg '):
-  return plates.ui(c,i,t,r,cmd[5:] if cmd.startswith('@reg ') else 'home',finish,bool(selected))
  if cmd=='дело' and current=='меню' and selected:
   return finish('Меню обновлено.',[row.split('|') for row in menus['меню']],'меню')
  if cmd.startswith('@mgr '):
@@ -448,7 +443,7 @@ def dispatch(c,i,text,payload,t,game,raw=None):
     if cat=='гараж':
      v527=q('select * from cars where owner=? and m=?',(i,n)).fetchone()
      if v527:
-      detail=plates.display(c,v527['plate'])+f"\n⛽ {v527['fuel']}/50 л · состояние {v527['hp']}%\n🛣 {v527['km']} км · +{g.bonus[n]} ₽/смену"
+      detail=f"\n⛽ {v527['fuel']}/50 л · состояние {v527['hp']}%\n🛣 {v527['km']} км · +{g.bonus[n]} ₽/смену"
       if r['car']==100+n:
        detail+='\n✓ Активная машина';buttons.append(['Сервис+','Тюнинг'])
     if cat=='заявки':buttons.append([B('Отклонить',f'отклонить {n}',cat)])

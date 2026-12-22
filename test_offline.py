@@ -80,3 +80,58 @@ class OfflineGameSmokeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NinetiesTest(unittest.TestCase):
+    """The catalogue of the nineties and the pictures that go with it."""
+
+    def test_fifty_cars_of_the_nineties(self):
+        import cars90
+        import garage
+        self.assertEqual(len(garage.models), 51)          # «Пешком» and fifty cars
+        self.assertEqual(garage.models[0], "Пешком")
+        self.assertEqual(len(set(garage.models)), 51)
+        self.assertEqual(len(cars90.CARS), 50)
+        # Prices grow with the car and none of them is a modern supercar.
+        self.assertTrue(all(5000 <= price <= 250000 for _, price in cars90.CARS))
+        prices = [price for _, price in cars90.CARS]
+        self.assertEqual(min(prices), 7000)          # «Запорожец»
+        self.assertGreaterEqual(max(prices), 150000)   # W124
+        brands = {cars90.brand(name) for name in garage.models[1:]}
+        self.assertIn("ВАЗ", brands)
+        self.assertIn("Москвич", brands)
+        self.assertIn("Mercedes", brands)
+        self.assertEqual(garage.label(0), "Пешком")
+        self.assertEqual(garage.label(4), "ВАЗ 2106 «шестёрка»")
+
+    def test_no_modern_things_left(self):
+        import pathlib
+        words = ("iPhone", "Redmi", "Realme", "Galaxy Ultra", "Pixel Pro", "AirPods", "смартфон")
+        sources = [p for p in pathlib.Path(__file__).parent.glob("*.py") if p.name != pathlib.Path(__file__).name]
+        for path in sources:
+            text = path.read_text(encoding="utf-8")
+            for word in words:
+                self.assertNotIn(word, text, f"{word} in {path.name}")
+
+    def test_tuning_is_soviet(self):
+        import tuning
+        names = {name for part in tuning.parts for name in part[1:4]}
+        self.assertIn("Колпаки", names)
+        self.assertIn("Кенгурятник", names)
+        self.assertIn("Прямоток", names)
+        for modern in ("Алькантара", "Пневма", "RGB", "Атермальная", "Карбон", "Pride"):
+            self.assertNotIn(modern, names)
+
+    def test_elista_pictures_exist(self):
+        import pathlib
+        from PIL import Image
+        folder = pathlib.Path(__file__).with_name("pictures")
+        for name in ("elista_bg.jpg", "elista_sky.png"):
+            path = folder / name
+            self.assertTrue(path.exists(), name)
+            with Image.open(path) as image:
+                self.assertGreater(image.size[0], 500)
+        # Every car that has a picture keeps it small: the APK travels by phone.
+        for path in folder.glob("car*.jpg"):
+            self.assertLess(path.stat().st_size, 90_000, path.name)
+        self.assertLess((folder / "elista_bg.jpg").stat().st_size, 120_000)

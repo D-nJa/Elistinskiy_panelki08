@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 from kivy.config import Config
 
@@ -10,7 +11,7 @@ from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.logger import Logger
 from kivy.metrics import dp
-from kivy.graphics import Color, RoundedRectangle
+from kivy.graphics import Color, Rectangle, RoundedRectangle
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.gridlayout import GridLayout
@@ -22,6 +23,8 @@ from kivy.utils import get_color_from_hex, platform
 
 from offline_engine import OfflineGame
 from sky import Sky
+
+BACKGROUND = Path(__file__).with_name("pictures") / "elista_bg.jpg"
 from symbols import markup
 
 
@@ -63,6 +66,13 @@ class PanelkiApp(App):
         Window.softinput_mode = "below_target"
         self.game = OfflineGame(self.user_data_dir)
         self.layout = root = BoxLayout(orientation="vertical", spacing=dp(9))
+        # Behind every screen: evening over Elista, drawn by elista_art.py.
+        self.background = None
+        if BACKGROUND.exists():
+            with root.canvas.before:
+                Color(1, 1, 1, 0.38)
+                self.background = Rectangle(source=str(BACKGROUND))
+            root.bind(pos=self.fit_background, size=self.fit_background)
         self.fit_system_bars()
         Window.bind(size=self.fit_system_bars, on_keyboard=self.on_key)
         # The sky of the game itself: colour by the time of day, snow or rain by the forecast.
@@ -159,6 +169,22 @@ class PanelkiApp(App):
             self.buttons_box.add_widget(row_box)
         self.answer_scroll.scroll_y = 1
         self.buttons_scroll.scroll_y = 1
+
+    def fit_background(self, *_):
+        """Cover the window with the picture instead of stretching it."""
+        rect = self.background
+        if not rect:
+            return
+        texture = rect.texture
+        width, height = self.layout.size
+        if not (texture and width and height and texture.size[0] and texture.size[1]):
+            return
+        tw, th = texture.size
+        rect.size, rect.pos = (width, height), self.layout.pos
+        k = max(width / tw, height / th)
+        u, v = width / (k * tw), height / (k * th)
+        du, dv = (1 - u) / 2, (1 - v) / 2
+        rect.tex_coords = (du, dv, du + u, dv, du + u, dv + v, du, dv + v)
 
     def show_picture(self, path):
         """One picture at a time: the previous texture is dropped instead of kept in memory."""

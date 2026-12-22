@@ -30,7 +30,7 @@ def ui(c,i,t,r,s,finish,sel,raw):
   data=q(sql+' LIMIT 7 OFFSET ?',(*args,6*n)).fetchall();nav=([B('Ранее',f'{cmd} {n-1}')] if n else [])+([B('Далее',f'{cmd} {n+1}')] if len(data)>6 else []);return data[:6],([nav] if nav else [])
  if op=='home':
   unread=one('SELECT count(*) FROM note392 WHERE uid=? AND seen=0',i)[0]
-  return finish('🛍 Базар 08\nНаличные: '+rub(r['cash'])+f'\nУведомления: {unread}',[[('Авто','рынок',''),('Запчасти','@box market 0',''),('Жильё','@flat sale 0','')],[B(x,f'cat {j} 0 0') for j,x in enumerate(cats)],[('Аукционы','@box auction 0',''),B('Избранное','fav 0'),B('Мой базар','my')],['Деньги','Меню']],'экономика')
+  return finish('🛍 Базар 08\nНаличные: '+rub(r['cash'])+f'\nУведомления: {unread}',[[('Авто','рынок',''),('Тюнинг','@tune home',''),('Жильё','@flat sale 0','')],[B(x,f'cat {j} 0 0') for j,x in enumerate(cats)],[('Аукционы','@box auction 0',''),B('Избранное','fav 0'),B('Мой базар','my')],['Деньги','Меню']],'экономика')
  if op=='my':return out('Мой базар · '+rate(i)+'\nТелефоны, одежда и предприятия',[[B('Разместить','create'),B('Мои лоты','mine 0')],[B('Предложения','bids 0'),B('Уведомления','notes 0')],[B('История','history 0'),B('Продавцы','top')],['Предприниматели']])
  if op=='create':return out('Что продаём?',rows([B(x,f'pick {k} 0') for k,x in enumerate(cats)]))
  if op=='pick':

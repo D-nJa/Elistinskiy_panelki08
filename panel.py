@@ -43,8 +43,6 @@ def profile(c,i,t,level,tag):
  if r['shop']:lines.append(f"🏙 Клуб: уровень {r['shop']}")
  if car:
   lines.append('🚘 '+garage.label(car))
-  plate=q('SELECT plate FROM cars WHERE owner=? AND m=?',(i,car)).fetchone()
-  if plate:lines.append(f'🔢 {plates.display(c,plate[0])}')
  lines.extend(['👥 Организация: '+(r['crew'] or 'Нет'),'💍 Семейное положение: '+status])
  return '\n'.join(lines)
 ids=set('перевод письмо друг знакомство принять отклонить подарок проверить бан разбан выдать уровень роль вип'.split())

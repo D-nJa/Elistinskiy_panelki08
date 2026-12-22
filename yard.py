@@ -1,5 +1,5 @@
 import random
-items='Панама|Ветровка|Футболка|Джинсы|Кеды|Часы|Кулон|Рюкзак|Кепка|Куртка|Кроссовки|Кнопочный|Xiaomi|Samsung|Apple|Huawei|Игровой смартфон'.split('|')
+items='Панама|Ветровка|Футболка|Джинсы|Кеды|Часы|Кулон|Рюкзак|Кепка|Куртка|Кроссовки|Кнопочный|Пейджер|Раскладушка|Кассетный плеер|Дисковый телефон|Таксофонная карта'.split('|')
 slots=[1,2,3,4,5,6,7,8,1,2,5]+[9]*6
 prices=[120,450,200,350,300,800,650,400,550,1900,2400,500,1800,3200,9000,2700,7500]
 pets=['Кошка','Собака','Попугай','Хомяк']
@@ -106,7 +106,7 @@ def run(c,i,s,t,r):
    if q('INSERT OR IGNORE INTO souvenirs VALUES(?,?)',(i,x)).rowcount:ans+=' Сувенир: '+x
   return ans
 
-items.extend(['Nokia 3310','Redmi Note','Realme GT','Galaxy Ultra','iPhone Pro','Pixel Pro']);slots.extend([9]*6);prices.extend([800,2500,6000,18000,25000,21000])
+items.extend(['Nokia 3310','Siemens C35','Motorola StarTAC','Ericsson T10','Philips Savvy','Alcatel Easy']);slots.extend([9]*6);prices.extend([800,1900,4200,2600,3100,1400])
 
 prices[:]=[890,3900,1200,3200,2700,5800,1900,2600,990,9400,7300,1590,14990,31990,79990,26990,54990,2490,16990,23990,109990,124990,84990]
 assert len(prices)==len(items)
