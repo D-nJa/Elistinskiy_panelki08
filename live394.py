@@ -36,7 +36,7 @@ def ui(c,i,t,r,s,finish,sel,raw):
  if op=='hall':
   bb=[[B('Кандидаты','votes 0'),B('Выдвинуться','run')]]
   if mayor==i:bb.append([B('Опубликовать','write'),B('Праздник','fund')])
-  return out('🏛 Мэр: '+(name(mayor) if mayor else 'нет избранного')+'\nБюджет: '+rub(budget)+f'\nДо подведения итогов: {14-(d-start)%14} дн.\nОдин голос за цикл. При равенстве решает меньший VK ID.',bb)
+  return out('🏛 Мэр: '+(name(mayor) if mayor else 'нет избранного')+'\nБюджет: '+rub(budget)+f'\nДо подведения итогов: {14-(d-start)%14} дн.\nОдин голос за цикл. При равенстве решает меньший номер игрока.',bb)
  if op=='votes':
   n=int(w[1]);data=q('SELECT a.uid,count(b.uid) FROM cand394 a LEFT JOIN vote394 b ON a.term=b.term AND b.choice=a.uid WHERE a.term=? GROUP BY a.uid ORDER BY a.uid LIMIT 7 OFFSET ?',(term,6*n)).fetchall();nav=([B('Ранее',f'votes {n-1}')] if n else [])+([B('Далее',f'votes {n+1}')] if len(data)>6 else []);return out('Кандидаты\n'+('\n'.join(name(j)+f' · {v}' for j,v in data[:6]) or 'Список пуст.'),rows([B(name(j),f'pick {j} {term}') for j,v in data[:6]])+([nav] if nav else []))
  if op=='top':

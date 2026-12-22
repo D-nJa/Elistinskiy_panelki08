@@ -5,10 +5,20 @@ package.name = elistinskiepanelki
 package.domain = ru.panelki
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,txt,md,json,ttf
+# The APK gets these pictures through the settings below, the game does not need them.
+source.exclude_dirs = icons
 version = 1.0.0
 requirements = python3,kivy,requests
 orientation = portrait
 fullscreen = 0
+# Android 8 and newer make the icon of two layers and cut it to the shape of the
+# other icons. Android 7 shows icon.png as it is.
+icon.filename = icons/icon.png
+icon.adaptive_foreground.filename = icons/foreground.png
+icon.adaptive_background.filename = icons/background.png
+# Shown while the game starts. The colour continues the edges of the picture.
+presplash.filename = icons/presplash.jpg
+android.presplash_color = #101920
 android.api = 35
 # Python 3.14, which python-for-android builds, does not support Android older than 7.0.
 android.minapi = 24

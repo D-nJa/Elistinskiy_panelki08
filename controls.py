@@ -359,12 +359,12 @@ def dispatch(c,i,text,payload,t,game,raw=None):
   _,who,amount=cmd.split();cmd=f'перевод {who} {amount}'
  elif cmd.startswith('перевод '):
   z=cmd.split();back=[['Банк','Меню']]
-  if len(z)!=3 or not re.fullmatch(r'#?[0-9]{1,12}',z[1]) or not re.fullmatch(r'[0-9]{1,12}',z[2]) or not int(z[2]):return finish('Пример: Перевод #2 500. Без # указывается ID ВК.',back,current)
+  if len(z)!=3 or not re.fullmatch(r'#?[0-9]{1,12}',z[1]) or not re.fullmatch(r'[0-9]{1,12}',z[2]) or not int(z[2]):return finish('Пример: Перевод #2 500.',back,current)
   col='num' if z[1].startswith('#') else 'uid';to=q('SELECT uid,num FROM residents WHERE '+col+'=?',(int(z[1].lstrip('#')),)).fetchone()
   if not to or to[0]==i:return finish('Нужен другой игрок. Для игрового номера укажи # перед числом.',back,current)
   v=int(z[2]);who,num=to
   if v>r['bank']:return finish('Недостаточно денег на счёте.',back,current)
-  return finish(f'🏦 Перевод со счёта\nПолучатель: #{num} · VK {who}\nСумма: {rub(v)}\nОстанется: {rub(r["bank"]-v)}',[[B('Подтвердить',f'@transfer450 {who} {v}',current),B('Отмена','банк')],['Меню']],current)
+  return finish(f'🏦 Перевод со счёта\nПолучатель: #{num}\nСумма: {rub(v)}\nОстанется: {rub(r["bank"]-v)}',[[B('Подтвердить',f'@transfer450 {who} {v}',current),B('Отмена','банк')],['Меню']],current)
  if cmd=='версия':
   from release450 import VERSION
   return finish('🏙 Элистинские панельки · '+VERSION+'\nАвтомобильная Элиста · Автопарк и Сервис+',[['Меню']],'ещё')

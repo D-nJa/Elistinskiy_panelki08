@@ -1,4 +1,5 @@
 """Smoke test for the source game running with no VK token or network."""
+import random
 import tempfile
 import unittest
 
@@ -50,6 +51,18 @@ class OfflineGameSmokeTest(unittest.TestCase):
                 screen = click(game, screen, chosen)
                 self.assertIn(chosen, click(game, screen, "Мой путь")["text"])
                 game.close()
+
+    def test_random_play(self):
+        """No screen fails, and none of them talks about VK."""
+        with tempfile.TemporaryDirectory() as save_dir:
+            game = OfflineGame(save_dir)
+            screen = game.start()
+            choice = random.Random(1).choice
+            for _ in range(2000):
+                item = choice([item for row in screen["buttons"] for item in row])
+                screen = game.send(item["label"].lower(), item.get("payload"))
+                self.assertNotRegex(screen["text"], r"\b(ВК|VK)\b")
+            game.close()
 
 
 if __name__ == "__main__":
