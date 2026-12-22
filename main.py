@@ -1,19 +1,57 @@
 import os
+
+from kivy.config import Config
+
+# Nothing here needs more: fewer frames mean less battery and a cooler phone.
+Config.set("graphics", "maxfps", "45")
+
 from kivy.app import App
 from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.logger import Logger
 from kivy.metrics import dp
+from kivy.graphics import Color, RoundedRectangle
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.gridlayout import GridLayout
+from kivy.uix.image import Image
 from kivy.uix.label import Label
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 from kivy.utils import get_color_from_hex, platform
 
 from offline_engine import OfflineGame
+from sky import Sky
 from symbols import markup
+
+
+class CarCard(BoxLayout):
+    """The player's car as a card, for when there is no photo of it in pictures/."""
+
+    def __init__(self, **kwargs):
+        super().__init__(orientation="vertical", size_hint_y=None, height=0,
+                         padding=(dp(14), dp(7)), **kwargs)
+        with self.canvas.before:
+            Color(*get_color_from_hex("#263746"))
+            self.rectangle = RoundedRectangle(radius=[dp(12)])
+        self.bind(pos=self.draw, size=self.draw)
+        self.name = Label(text="", markup=True, font_size="17sp", bold=True, halign="left",
+                          valign="middle", color=get_color_from_hex("#F5F7F8"))
+        self.note = Label(text="", markup=True, font_size="13sp", halign="left", valign="middle",
+                          color=get_color_from_hex("#AAB5BE"))
+        for label in (self.name, self.note):
+            label.bind(size=lambda instance, val: setattr(instance, "text_size", val))
+            self.add_widget(label)
+
+    def draw(self, *_):
+        self.rectangle.pos = self.pos
+        self.rectangle.size = self.size
+
+    def show(self, car):
+        self.name.text = markup(car["title"]) if car else ""
+        self.note.text = markup(car["note"]) if car else ""
+        self.height = dp(76) if car else 0
+        self.opacity = 1 if car else 0
 
 
 class PanelkiApp(App):
@@ -27,12 +65,9 @@ class PanelkiApp(App):
         self.layout = root = BoxLayout(orientation="vertical", spacing=dp(9))
         self.fit_system_bars()
         Window.bind(size=self.fit_system_bars, on_keyboard=self.on_key)
-        header = Label(
-            text="[b]ЭЛИСТИНСКИЕ ПАНЕЛЬКИ[/b]\n[size=12sp]ОФФЛАЙН • сохранение на устройстве[/size]",
-            markup=True, size_hint_y=None, height=dp(58),
-            color=get_color_from_hex("#F2F4F5"), halign="center", valign="middle"
-        )
-        root.add_widget(header)
+        # The sky of the game itself: colour by the time of day, snow or rain by the forecast.
+        self.sky = Sky()
+        root.add_widget(self.sky)
 
         self.answer_scroll = ScrollView(size_hint=(1, 0.42), do_scroll_x=False,
                                         bar_width=dp(3), scroll_type=["bars", "content"])
@@ -43,7 +78,16 @@ class PanelkiApp(App):
         )
         self.answer.bind(width=lambda inst, val: setattr(inst, "text_size", (val-dp(24), None)))
         self.answer.bind(texture_size=lambda inst, val: setattr(inst, "height", val[1]+dp(18)))
-        self.answer_scroll.add_widget(self.answer)
+        # A picture of the screen (if pictures/ has one) and the card of the player's car
+        # are shown above the text and scroll away with it.
+        self.picture = Image(source="", size_hint_y=None, height=0, opacity=0,
+                             allow_stretch=True, keep_ratio=True)
+        self.card = CarCard()
+        self.answer_box = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(6))
+        self.answer_box.bind(minimum_height=self.answer_box.setter("height"))
+        for widget in (self.picture, self.card, self.answer):
+            self.answer_box.add_widget(widget)
+        self.answer_scroll.add_widget(self.answer_box)
         root.add_widget(self.answer_scroll)
 
         self.buttons_scroll = ScrollView(size_hint=(1, 0.48), do_scroll_x=False,
@@ -95,6 +139,9 @@ class PanelkiApp(App):
 
     def render(self, result):
         self.answer.text = markup(result.get("text", ""))
+        self.sky.set_weather(result.get("weather") or {})
+        self.show_picture(result.get("picture"))
+        self.card.show(result.get("car"))
         self.items = [item for row in result.get("buttons", []) for item in row]
         self.buttons_box.clear_widgets()
         for row in result.get("buttons", []):
@@ -112,6 +159,20 @@ class PanelkiApp(App):
             self.buttons_box.add_widget(row_box)
         self.answer_scroll.scroll_y = 1
         self.buttons_scroll.scroll_y = 1
+
+    def show_picture(self, path):
+        """One picture at a time: the previous texture is dropped instead of kept in memory."""
+        if path:
+            if self.picture.source != path:
+                self.picture.source = path
+            else:
+                self.picture.reload()
+            self.picture.height = dp(165)
+            self.picture.opacity = 1
+        else:
+            self.picture.height = 0
+            self.picture.opacity = 0
+            self.picture.texture = None
 
     def play(self, text, payload=None):
         try:

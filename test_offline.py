@@ -2,6 +2,7 @@
 import random
 import tempfile
 import unittest
+from pathlib import Path
 
 from offline_engine import OfflineGame
 
@@ -51,6 +52,18 @@ class OfflineGameSmokeTest(unittest.TestCase):
                 screen = click(game, screen, chosen)
                 self.assertIn(chosen, click(game, screen, "Мой путь")["text"])
                 game.close()
+
+    def test_weather_and_pictures(self):
+        """The screen tells the app which sky to draw and which picture to show."""
+        with tempfile.TemporaryDirectory() as save_dir, tempfile.TemporaryDirectory() as pictures:
+            Path(pictures, "city.jpg").write_bytes(b"\xff\xd8\xff\xd9")  # only the name matters here
+            game = OfflineGame(save_dir, pictures=pictures)
+            screen = game.start()
+            self.assertIn(screen["weather"]["period"], ("morning", "day", "evening", "night"))
+            self.assertIn("\u00b0C", screen["weather"]["sky"])
+            self.assertTrue(screen["picture"].endswith("city.jpg"))
+            self.assertIsNone(game.send("помощь")["picture"])  # a screen without a file shows none
+            game.close()
 
     def test_random_play(self):
         """No screen fails, and none of them talks about VK."""
