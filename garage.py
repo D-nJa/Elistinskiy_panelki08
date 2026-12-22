@@ -1,7 +1,6 @@
 import plates08 as plates
-models=['Пешком','ВАЗ-2101','ВАЗ-2106','ВАЗ-2107','Самара 2109','Самара 2114','Калина','Приора','Гранта','Нива Легенд','Ларгус','Нива Тревел','Веста','Веста SW Cross','Веста Спорт']
-prices=[0,900,1300,2000,3000,4000,5500,7000,8500,10000,12000,14500,18000,22000,28000]
-bonus=[0,25,35,50,60,70,80,90,100,110,120,135,150,170,200]
+import cars90
+models,prices,bonus=cars90.build()
 legacy=[0,3,8,12]
 def install(c):
  c.execute('CREATE TABLE IF NOT EXISTS garage(owner INTEGER, model INTEGER, PRIMARY KEY(owner,model))')
@@ -17,8 +16,13 @@ def init(c,i,a):
   a=legacy[a];c.execute('UPDATE life SET car=? WHERE id=?',(100+a,i))
   if a:c.execute('INSERT OR IGNORE INTO garage VALUES(?,?)',(i,a));plates.assign(c,i,a)
   return a
- return a-100
-def label(n):return 'Лада '+models[n] if 0<n<15 else models[n]
+ n=a-100
+ if n>=len(models):
+  # The save remembers a car that the catalogue no longer has: give the cheapest one.
+  n=1;c.execute('UPDATE life SET car=? WHERE id=?',(100+n,i))
+  c.execute('INSERT OR IGNORE INTO garage VALUES(?,?)',(i,n));plates.assign(c,i,n)
+ return n
+def label(n):return models[n] if n<len(models) else models[-1]
 def drive(c,i,s,r,a,locked):
  if s not in ('авто','лада','автосалон','купить авто','гараж') and not s.startswith(('купить авто ','выбрать ','продать авто ')):return None
  w=s.split();own=[x[0] for x in c.execute('SELECT model FROM garage WHERE owner=? ORDER BY model',(i,))]
@@ -40,14 +44,4 @@ def drive(c,i,s,r,a,locked):
   c.execute('DELETE FROM garage WHERE owner=? AND model=?',(i,n));c.execute('UPDATE players SET cash=cash+? WHERE id=?',(p*7//10,i))
   if n==a:c.execute('UPDATE life SET car=100 WHERE id=?',(i,))
   return f'{label(n)} продана за {p*7//10} ₽.'
- c.execute('UPDATE life SET car=? WHERE id=?',(100+n,i));return f'🔑 {label(n)}\n🔢 {plates.assign(c,i,n)}\n+{bonus[n]} ₽ за смену.'
-for k,name in enumerate('ГАЗ Волга|УАЗ Патриот|Москвич 3|Volkswagen Polo|Kia Rio|Hyundai Solaris|Honda Civic|Nissan Skyline|Toyota Camry|Mitsubishi Lancer|Geely Atlas|Haval Jolion|Chery Tiggo|Exeed RX|Ford Mustang|Chevrolet Camaro|Dodge Challenger|Genesis G80|BMW M5|Audi RS6|Mercedes-Benz E63|Mercedes-Maybach S680|Bentley Continental|Rolls-Royce Ghost|Lamborghini Huracán|Ferrari Roma|Bugatti Chiron'.split('|')):
- models.append(name);prices.append(30000+1000*k*(k+1));bonus.append(210+15*k)
-
-import fleet
-fleet.extend(models,prices,bonus)
-
-from prices41 import cars as _cars41
-assert len(_cars41)==len(models)==151
-prices[:]=[x*1000 for x in _cars41]
-bonus[:]=[min(650, int(x**0.5)*5) for x in _cars41]
+ c.execute('UPDATE life SET car=? WHERE id=?',(100+n,i));plates.assign(c,i,n);return f'🔑 {label(n)}\n+{bonus[n]} ₽ за смену.'

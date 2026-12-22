@@ -61,14 +61,10 @@ class OfflineGame:
         try:
             row = self.db.execute("SELECT car FROM life WHERE id=?", (self.uid,)).fetchone()
             number = (row[0] if row else 100) - 100
-            if not 1 <= number <= 150:
-                return None
             import garage
-            import plates08
-            car = self.db.execute("SELECT plate FROM cars WHERE owner=? AND m=?", (self.uid, number)).fetchone()
-            plate = self.db.execute("SELECT code FROM reg08 WHERE vin=?", (car[0],)).fetchone() if car else None
-            return {"file": f"car{number}", "title": garage.label(number),
-                    "note": plates08.fmt(plate[0]) + " · ваша машина" if plate else "ваша машина"}
+            if not 1 <= number < len(garage.models):
+                return None
+            return {"file": f"car{number}", "title": garage.label(number), "note": "ваша машина"}
         except Exception:
             return None
 
