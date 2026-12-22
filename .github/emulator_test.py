@@ -129,7 +129,13 @@ def launch():
         "-c", "android.intent.category.LAUNCHER", "-n", ACTIVITY)
 
 
+def gone():
+    return adb("logcat", "-d", "-s", "SDL:*").count("surfaceDestroyed")
+
+
 def main():
+    # A slow emulator likes to say that its launcher is not responding, right over the game.
+    adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
     check(install(), f"{apk.name} installs")
     print("ABI:", re.findall(r"primaryCpuAbi=\S+", adb("shell", "dumpsys", "package", PACKAGE)))
     adb("logcat", "-c")
@@ -164,13 +170,22 @@ def main():
     shot("5-restarted")
     check(player() == after, "progress is kept after a restart")
 
+    times = gone()
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    time.sleep(3)
-    check(PACKAGE not in "".join(re.findall(r"ResumedActivity.*", adb("shell", "dumpsys", "activity", "activities"))),
-          "Back in the main menu leaves the game")
+    check(wait_for(lambda: gone() > times, 30), "Back in the main menu leaves the game")
     launch()
     check(wait_buttons(lambda n: n == len(menu)), "the game comes back from the background")
-    shot("6-resumed")
+    shot("6-returned")
+
+    times = gone()
+    adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+    check(wait_for(lambda: gone() > times, 30), "the screen is switched off")
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+    check(wait_buttons(lambda n: n == len(menu)), "the game is there again when the screen is on")
+    tap(menu[1])
+    check(wait_buttons(lambda n: n not in (0, len(menu))), "buttons still work")
+    shot("7-after-sleep")
     check(not crashed(), "no errors in the log")
 
 

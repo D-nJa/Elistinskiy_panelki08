@@ -9,9 +9,12 @@ on:
       builds:
         description: TEMPORARY what to build
         default: '[{"archs":"arm64-v8a, armeabi-v7a","artifact":"elistinskie-panelki-apk"},{"archs":"x86_64","artifact":"emulator-apk"}]'
+      devices:
+        description: TEMPORARY emulators
+        default: '[{"api-level":35,"apk":"elistinskie-panelki-apk","run":"50947421101","abi":""}]'
       test:
-        description: TEMPORARY which APK to test, or none
-        default: emulator-apk
+        description: TEMPORARY none to skip the test
+        default: ''
   push:
     branches: [ main ]
 
@@ -138,9 +141,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - api-level: 35
-          - api-level: 30
+        include: ${{ fromJSON(inputs.devices) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -148,9 +149,9 @@ jobs:
       - name: Download APK
         uses: actions/download-artifact@v8
         with:
-          name: ${{ inputs.test }}
+          name: ${{ matrix.apk }}
           path: apk
-          run-id: ${{ inputs.apk_run || github.run_id }}
+          run-id: ${{ matrix.run || github.run_id }}
           github-token: ${{ github.token }}
 
       - name: Allow the emulator to use KVM
@@ -161,6 +162,8 @@ jobs:
           python3 -m pip install --break-system-packages pillow
 
       - name: Play the game on Android (API ${{ matrix.api-level }})
+        env:
+          TEST_ABI: ${{ matrix.abi }}
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api-level }}
@@ -170,7 +173,7 @@ jobs:
           profile: pixel_6
           ram-size: 3072M
           script: |
-            python3 -u .github/resume_experiment.py apk/*.apk shots 2>&1 | tee test.log
+            python3 -u .github/patched_test.py apk/*.apk shots 2>&1 | tee test.log
 
       - name: TEMPORARY show log
         if: always()

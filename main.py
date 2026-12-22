@@ -1,5 +1,6 @@
 import os
 from kivy.app import App
+from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.logger import Logger
 from kivy.metrics import dp
@@ -136,6 +137,18 @@ class PanelkiApp(App):
         if hasattr(self, "game"):
             self.game.db.commit()
         return True
+
+    def on_resume(self):
+        """Android can lose the first picture after the return from the background, and Kivy draws
+        the next one only when something changes: the screen would stay black (kivy/kivy#3671)."""
+        # Counted, not timed: Kivy's clock is late after the pause and runs delayed calls at once.
+        self.redraws = 30
+        Clock.schedule_interval(self.redraw, 0.1)
+
+    def redraw(self, _):
+        Window.canvas.ask_update()
+        self.redraws -= 1
+        return self.redraws > 0
 
     def on_stop(self):
         if hasattr(self, "game"):
