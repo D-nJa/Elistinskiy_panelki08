@@ -1,0 +1,4 @@
+# Buildozer: build cache and finished APK
+.buildozer/
+bin/
+__pycache__/
