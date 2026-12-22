@@ -130,8 +130,11 @@ class NinetiesTest(unittest.TestCase):
             path = folder / name
             self.assertTrue(path.exists(), name)
             self.assertTrue(path.read_bytes()[:2] == magic or path.read_bytes()[:4] == magic, name)
-        # Every car that has a picture keeps it small: the APK travels by phone.
-        for path in folder.glob("car*.jpg"):
+        # Every model of the catalogue has a picture of its own, and it is small.
+        import garage
+        for number in range(1, len(garage.models)):
+            path = folder / f"car{number}.jpg"
+            self.assertTrue(path.exists(), f"нет картинки car{number}.jpg ({garage.label(number)})")
             self.assertLess(path.stat().st_size, 90_000, path.name)
         self.assertLess((folder / "elista_bg.jpg").stat().st_size, 120_000)
 
