@@ -92,6 +92,7 @@ class Sky(BoxLayout):
 
     # The palette and the weather come from the game, once per screen.
     def set_weather(self, weather):
+        weather = weather or {}
         period = weather.get("period") or "night"
         forecast = weather.get("sky") or ""
         self.period = period if period in PALETTE else "night"
@@ -99,7 +100,8 @@ class Sky(BoxLayout):
         if new != self.effect:
             self.effect = new
             self.build_particles()
-        name = (weather.get("name") or "").split()[-1]
+        words = (weather.get("name") or "").split()
+        name = words[-1] if words else ""
         text = " • ".join(x for x in (name, forecast) if x) or "сохранение на устройстве"
         self.note.text = markup("ОФФЛАЙН • " + text)
         self.draw()

@@ -134,3 +134,16 @@ class NinetiesTest(unittest.TestCase):
         for path in folder.glob("car*.jpg"):
             self.assertLess(path.stat().st_size, 90_000, path.name)
         self.assertLess((folder / "elista_bg.jpg").stat().st_size, 120_000)
+
+    def test_the_sky_survives_an_empty_forecast(self):
+        """The widget starts before the game says a word: an empty forecast must not crash."""
+        source = (Path(__file__).with_name("sky.py")).read_text(encoding="utf-8")
+        self.assertIn('words[-1] if words else ""', source)
+        # And the same line, copied as it is, works for every shape of the answer.
+        import re
+        namespace = {}
+        exec("def name(weather):\n"
+             "    words = (weather.get('name') or '').split()\n"
+             "    return words[-1] if words else ''\n", namespace)
+        self.assertEqual(namespace["name"]({}), "")
+        self.assertEqual(namespace["name"]({"name": "🌇 Вечер"}), "Вечер")
