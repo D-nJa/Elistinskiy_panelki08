@@ -72,6 +72,19 @@ jobs:
         shell: bash
         run: buildozer -v android debug 2>&1 | tee build.log
 
+      # Puts the cause on the run page, so there is no need to download the log for it.
+      - name: Show the end of the build log
+        if: failure()
+        run: |
+          [ -f build.log ] || exit 0
+          sed 's/\x1b\[[0-9;]*m//g' build.log | sed '/^# Command failed/,$d' | tail -c 24000 > tail.txt
+          split -b 3800 --numeric-suffixes=1 tail.txt part.
+          for part in part.*; do
+            text="$(iconv -c -t utf-8 "$part")"
+            text="${text//'%'/%25}"; text="${text//$'\r'/%0D}"; text="${text//$'\n'/%0A}"
+            echo "::error title=build.log $part::$text"
+          done
+
       - name: Upload build log
         if: failure()
         uses: actions/upload-artifact@v7

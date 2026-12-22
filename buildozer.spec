@@ -10,9 +10,15 @@ requirements = python3,kivy,requests
 orientation = portrait
 fullscreen = 0
 android.api = 35
-android.minapi = 23
+# Python 3.14, which python-for-android builds, does not support Android older than 7.0.
+android.minapi = 24
 android.archs = arm64-v8a, armeabi-v7a
 android.accept_sdk_license = True
+# The latest python-for-android release (2026.05.09) fails when building for two
+# architectures: https://github.com/kivy/python-for-android/issues/3411
+# So use a fixed commit that has the fix. Go back to a release once there is a newer one.
+p4a.branch = develop
+p4a.commit = bb42398b3eb7cf4d8c156b0612d98dd46e76e43b
 # Empty: Buildozer downloads its own SDK. GitHub Actions overrides both values with
 # APP_ANDROID_SDK_PATH and APP_ANDROID_SKIP_UPDATE, which works only for keys listed here.
 android.sdk_path =
