@@ -6,6 +6,12 @@ on:
       apk_run:
         description: TEMPORARY run id to take the APK from
         default: ''
+      builds:
+        description: TEMPORARY what to build
+        default: '[{"archs":"arm64-v8a, armeabi-v7a","artifact":"elistinskie-panelki-apk"},{"archs":"x86_64","artifact":"emulator-apk"}]'
+      test:
+        description: TEMPORARY which APK to test, or none
+        default: emulator-apk
   push:
     branches: [ main ]
 
@@ -17,6 +23,10 @@ jobs:
     if: ${{ !inputs.apk_run }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.builds) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -67,6 +77,7 @@ jobs:
           test -x "$SDK/build-tools/35.0.0/aidl"
           echo "APP_ANDROID_SDK_PATH=$SDK" >> "$GITHUB_ENV"
           echo "APP_ANDROID_SKIP_UPDATE=True" >> "$GITHUB_ENV"
+          echo "APP_ANDROID_ARCHS=${{ matrix.archs }}" >> "$GITHUB_ENV"
 
       # A new APK installs over the old one, keeping the saved game, only if both
       # are signed with the same key. Without this every run would create its own.
@@ -97,21 +108,28 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: build-log
+          name: build-log ${{ matrix.artifact }}
           path: build.log
           if-no-files-found: ignore
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: elistinskie-panelki-apk
+          name: ${{ matrix.artifact }}
           path: bin/*.apk
           if-no-files-found: error
+
+      - name: Check that the permanent key was used
+        run: |
+          KEY="$(keytool -exportcert -keystore signing/debug.keystore -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)"
+          "$HOME/android-sdk/build-tools/35.0.0/apksigner" verify --print-certs bin/*.apk > certs.txt
+          echo "::notice title=key::expected $KEY%0A$(grep SHA-256 certs.txt | tr '\n' ' ')%0A$(find "$HOME" -name 'debug.keystore*' -not -path '*/_work/*' 2>/dev/null | tr '\n' ' ')"
+          grep -q "$KEY" certs.txt
 
   # Installs the finished APK on an Android emulator and plays a little.
   emulator:
     needs: build
-    if: ${{ !cancelled() && (inputs.apk_run || needs.build.result == 'success') }}
+    if: ${{ !cancelled() && inputs.test != 'none' && (inputs.apk_run || needs.build.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -122,13 +140,8 @@ jobs:
       matrix:
         include:
           - api-level: 35
-            gpu: swiftshader_indirect
-          - api-level: 35
-            gpu: swangle_indirect
-          - api-level: 34
-            gpu: swiftshader_indirect
           - api-level: 30
-            gpu: swiftshader_indirect
+          - api-level: 33
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -136,7 +149,7 @@ jobs:
       - name: Download APK
         uses: actions/download-artifact@v8
         with:
-          name: elistinskie-panelki-apk
+          name: ${{ inputs.test }}
           path: apk
           run-id: ${{ inputs.apk_run || github.run_id }}
           github-token: ${{ github.token }}
@@ -153,7 +166,7 @@ jobs:
         with:
           api-level: ${{ matrix.api-level }}
           target: google_apis
-          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           arch: x86_64
           profile: pixel_6
           ram-size: 3072M
