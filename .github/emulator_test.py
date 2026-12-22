@@ -65,6 +65,10 @@ def log():
     return adb("logcat", "-d", "-s", "python:*", "AndroidRuntime:E", "DEBUG:F", "libc:F")
 
 
+def crashed():
+    return re.search(rf"python *: Traceback|Process: {PACKAGE}|>>> {PACKAGE}", log())
+
+
 def check(condition, message):
     print(("OK    " if condition else "FAIL  ") + message, flush=True)
     if not condition:
@@ -78,9 +82,20 @@ def wait_for(condition, seconds):
     while time.time() < until:
         if condition():
             return True
-        if re.search(r"Traceback|FATAL EXCEPTION|Fatal signal", log()):
+        if crashed():
             return False
         time.sleep(2)
+    return False
+
+
+def install():
+    # Right after booting Android may refuse for a while.
+    for _ in range(12):
+        answer = adb("install", "-r", str(apk))
+        if "Success" in answer:
+            return True
+        print(answer.strip()[-600:], flush=True)
+        time.sleep(10)
     return False
 
 
@@ -109,11 +124,13 @@ def player():
 
 
 def launch():
-    adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    """The same as a tap on the icon."""
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
+        "-c", "android.intent.category.LAUNCHER", "-n", ACTIVITY)
 
 
 def main():
-    check("Success" in adb("install", "-r", str(apk)), f"{apk.name} installs")
+    check(install(), f"{apk.name} installs")
     print("ABI:", re.findall(r"primaryCpuAbi=\S+", adb("shell", "dumpsys", "package", PACKAGE)))
     adb("logcat", "-c")
     launch()
@@ -154,7 +171,8 @@ def main():
     launch()
     check(wait_buttons(lambda n: n == len(menu)), "the game comes back from the background")
     shot("6-resumed")
-    check(not re.search(r"Traceback|FATAL EXCEPTION|Fatal signal", log()), "no errors in the log")
+    check(not crashed(), "no errors in the log")
 
 
-main()
+if __name__ == "__main__":
+    main()

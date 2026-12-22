@@ -71,7 +71,10 @@ jobs:
       # A new APK installs over the old one, keeping the saved game, only if both
       # are signed with the same key. Without this every run would create its own.
       - name: Use the permanent debug signing key
-        run: install -D -m 600 signing/debug.keystore "$HOME/.android/debug.keystore"
+        run: |
+          install -D -m 600 signing/debug.keystore "$HOME/.android/debug.keystore"
+          # The runner sets XDG_CONFIG_HOME, and Gradle would look for the key there.
+          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
 
       - name: Build debug APK
         shell: bash
@@ -149,7 +152,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 3072M
-          script: python3 -u .github/emulator_test.py apk/*.apk shots 2>&1 | tee test.log
+          script: |
+            python3 -u .github/resume_experiment.py apk/*.apk shots 2>&1 | tee test.log
 
       - name: TEMPORARY show results
         if: always()
