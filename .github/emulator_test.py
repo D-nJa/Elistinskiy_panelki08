@@ -89,7 +89,7 @@ def check(condition, message):
     if not condition:
         screen().save(shots / "failure.png")
         print(log(), flush=True)
-        annotate("error", f"Android test, {abi}: failed", f"{message}\n\n{log()[-3000:]}")
+        annotate("error", f"Android test failed ({abi})", f"{message}\n\n{log()[-3000:]}")
         sys.exit(1)
     passed.append(message)
 
@@ -220,7 +220,7 @@ def main():
     check(wait_buttons(lambda n: n not in (0, len(menu))), "buttons still work")
     shot("7-after-sleep")
     check(not crashed(), "no errors in the log")
-    annotate("notice", f"Android test, {abi}: passed", "\n".join(passed))
+    annotate("notice", f"Android test passed ({abi})", "\n".join(passed))
 
 
 if __name__ == "__main__":
