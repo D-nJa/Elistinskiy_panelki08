@@ -6,7 +6,7 @@ package.domain = ru.panelki
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,txt,md,json,ttf
 # The APK gets these pictures through the settings below, the game does not need them.
-source.exclude_dirs = icons
+source.exclude_dirs = icons,docs
 version = 1.0.0
 requirements = python3,kivy,requests
 orientation = portrait
