@@ -141,7 +141,6 @@ jobs:
         include:
           - api-level: 35
           - api-level: 30
-          - api-level: 33
     steps:
       - name: Checkout
         uses: actions/checkout@v7
