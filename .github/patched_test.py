@@ -1,34 +1,45 @@
 """TEMPORARY: the usual test, but with main.py from this commit put into an older debug APK."""
-import os
 import sys
-import time
 
 sys.path.insert(0, ".github")
 import emulator_test as t
 
 adb = t.adb
-abi = os.environ.get("TEST_ABI")
-print("Android", adb("shell", "getprop", "ro.build.version.release").strip(), adb("shell", "getprop", "ro.product.cpu.abilist").strip(), "forced ABI:", abi, flush=True)
-if abi:
-    for _ in range(12):
-        answer = adb("install", "-r", "--abi", abi, str(t.apk))
-        if "Success" in answer:
-            break
-        print(answer.strip()[-400:], flush=True)
-        time.sleep(10)
-else:
-    t.install()
+prop = lambda name: adb("shell", "getprop", name).strip()
 adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
+print("Android", prop("ro.build.version.release"), prop("ro.product.cpu.abilist"), "| page size", adb("shell", "getconf", "PAGE_SIZE").strip(), "| ABI", t.abi, flush=True)
+t.install()
 adb("logcat", "-c")
 t.launch()
-started = t.wait_buttons(lambda n: n >= 12, 240)
-print("the old game starts:", started, flush=True)
-if started:
-    adb("push", "main.py", "/data/local/tmp/main.py")
-    print(adb("shell", "run-as " + t.PACKAGE + " sh -c 'cp /data/local/tmp/main.py files/app/main.py && rm -f files/app/main.pyc && ls -l files/app/main.py'"), flush=True)
-    adb("shell", "am", "force-stop", t.PACKAGE)
-    t.install = lambda: True
-    t.main()
-else:
-    t.screen().save(t.shots / "failure.png")
-    print(adb("logcat", "-d", "-s", "python:*", "ndk_translation:*", "AndroidRuntime:E", "DEBUG:F", "libc:F")[-9000:])
+t.check(t.wait_buttons(lambda n: n >= 12, 240), "the old game starts")
+adb("push", "main.py", "/data/local/tmp/main.py")
+print(adb("shell", "run-as " + t.PACKAGE + " sh -c 'cp /data/local/tmp/main.py files/app/main.py && rm -f files/app/main.pyc && ls -l files/app/main.py'"), flush=True)
+adb("shell", "am", "force-stop", t.PACKAGE)
+t.install = lambda: True
+t.main()
+
+# Typing on the on-screen keyboard, one letter after another, and its Enter key.
+w, h = t.screen().size
+key = lambda x, y: adb("shell", "input", "tap", str(int(w * x)), str(int(h * y)))
+send = t.boxes(t.screen(), t.SEND)[0]
+t.tap((40, send[1], send[0] - 20, send[3]))
+t.wait_for(lambda: t.boxes(t.screen(), t.SEND) and t.boxes(t.screen(), t.SEND)[0][1] < send[1], 30)
+for x in (0.055, 0.157, 0.255):
+    key(x, 0.713)
+    t.time.sleep(0.5)
+t.time.sleep(2)
+t.shot("8-typed")
+key(0.92, 0.907)
+t.time.sleep(3)
+t.shot("9-entered")
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+t.time.sleep(3)
+t.shot("A-back")
+# Back while the keyboard is open must close only the keyboard.
+send = t.boxes(t.screen(), t.SEND)[0]
+t.tap((40, send[1], send[0] - 20, send[3]))
+t.wait_for(lambda: t.boxes(t.screen(), t.SEND) and t.boxes(t.screen(), t.SEND)[0][1] < send[1], 30)
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+t.time.sleep(3)
+t.shot("B-keyboard-closed")
+print("typed; errors:", bool(t.crashed()))

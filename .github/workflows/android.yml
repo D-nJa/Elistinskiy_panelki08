@@ -162,18 +162,16 @@ jobs:
           python3 -m pip install --break-system-packages pillow
 
       - name: Play the game on Android (API ${{ matrix.api-level }})
-        env:
-          TEST_ABI: ${{ matrix.abi }}
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api-level }}
-          target: google_apis
+          target: ${{ matrix.target || 'google_apis' }}
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           arch: x86_64
           profile: pixel_6
           ram-size: 3072M
           script: |
-            python3 -u .github/patched_test.py apk/*.apk shots 2>&1 | tee test.log
+            python3 -u .github/patched_test.py apk/*.apk shots ${{ matrix.abi }} 2>&1 | tee test.log
 
       - name: TEMPORARY show log
         if: always()
@@ -186,3 +184,37 @@ jobs:
       - name: TEMPORARY show screenshots
         if: always()
         run: python3 .github/show_results.py images
+
+  # TEMPORARY: an APK that downloads without a ZIP around it, 16 KB pages, the newest images.
+  probe:
+    if: ${{ inputs.apk_run }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: elistinskie-panelki-apk
+          path: old
+          run-id: 50947421101
+          github-token: ${{ github.token }}
+      - run: |
+          mv old/*.apk old/elistinskie-panelki.apk
+          python3 .github/probe.py old/elistinskie-panelki.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          path: old/elistinskie-panelki.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/download-artifact@v8
+        with:
+          name: elistinskie-panelki.apk
+          path: apk
+      - run: |
+          text="$(ls -l old apk; sha256sum old/* apk/*)"
+          echo "::notice title=unzipped::${text//$'\n'/%0A}"
+          text="$("$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list 2>/dev/null | grep -o 'system-images;android-3[5-9][^ ]*x86_64' | sort -u)"
+          echo "::notice title=images::${text//$'\n'/%0A}"

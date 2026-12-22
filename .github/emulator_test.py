@@ -1,6 +1,7 @@
 """Install the APK on a running emulator and play a little: does the game really work?
 
-Usage: python .github/emulator_test.py <file.apk> <folder for screenshots>
+Usage: python .github/emulator_test.py <file.apk> <folder for screenshots> <ABI>
+The ABI chooses the part of the APK to be tested: arm64-v8a, armeabi-v7a or x86_64.
 Buttons are found on the screenshot by their colours from main.py.
 """
 import io
@@ -19,8 +20,9 @@ ACTIVITY = PACKAGE + "/org.kivy.android.PythonActivity"
 BUTTON, SEND = (0x26, 0x37, 0x46), (0x28, 0x7A, 0x70)
 STEP = 4  # the screenshot is examined in cells of 4x4 pixels
 
-apk, shots = Path(sys.argv[1]), Path(sys.argv[2])
+apk, shots, abi = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
 shots.mkdir(parents=True, exist_ok=True)
+passed = []
 
 
 def adb(*args, binary=False):
@@ -69,12 +71,28 @@ def crashed():
     return re.search(rf"python *: Traceback|Process: {PACKAGE}|>>> {PACKAGE}", log())
 
 
+def annotate(kind, title, text):
+    """Show the text on the page of the workflow run."""
+    text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::{kind} title={title}::{text}", flush=True)
+
+
 def check(condition, message):
     print(("OK    " if condition else "FAIL  ") + message, flush=True)
     if not condition:
         screen().save(shots / "failure.png")
-        print(log()[-12000:], flush=True)
+        print(log(), flush=True)
+        annotate("error", f"Android test, {abi}: failed", f"{message}\n\n{log()[-3000:]}")
         sys.exit(1)
+    passed.append(message)
+
+
+def close_dialogs():
+    """A slow emulator likes to say that its launcher is not responding, right over the game."""
+    windows = adb("shell", "dumpsys", "window", "windows")
+    for name in set(re.findall(r"Application Not Responding: ([\w.]+)", windows)) - {PACKAGE}:
+        print("not responding, stopped:", name, flush=True)
+        adb("shell", "am", "force-stop", name)
 
 
 def wait_for(condition, seconds):
@@ -84,6 +102,7 @@ def wait_for(condition, seconds):
             return True
         if crashed():
             return False
+        close_dialogs()
         time.sleep(2)
     return False
 
@@ -91,7 +110,7 @@ def wait_for(condition, seconds):
 def install():
     # Right after booting Android may refuse for a while.
     for _ in range(12):
-        answer = adb("install", "-r", str(apk))
+        answer = adb("install", "-r", "--abi", abi, str(apk))
         if "Success" in answer:
             return True
         print(answer.strip()[-600:], flush=True)
@@ -134,10 +153,9 @@ def gone():
 
 
 def main():
-    # A slow emulator likes to say that its launcher is not responding, right over the game.
     adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
     check(install(), f"{apk.name} installs")
-    print("ABI:", re.findall(r"primaryCpuAbi=\S+", adb("shell", "dumpsys", "package", PACKAGE)))
+    check(f"primaryCpuAbi={abi}" in adb("shell", "dumpsys", "package", PACKAGE), f"its {abi} part is used")
     adb("logcat", "-c")
     launch()
     check(wait_buttons(lambda n: n >= 12, 240), "the game starts and shows the main menu")
@@ -159,8 +177,10 @@ def main():
     send = boxes(screen(), SEND)[0]
     tap((40, send[1], send[0] - 20, send[3]))
     check(wait_for(lambda: "mInputShown=true" in adb("shell", "dumpsys", "input_method"), 30), "the keyboard opens")
-    raised = boxes(shot("4-keyboard"), SEND)
-    check(bool(raised) and raised[0][1] < send[1], f"the command field is above the keyboard: {send} -> {raised}")
+    # Raised and not covered even in part.
+    check(wait_for(lambda: any(b[1] < send[1] and b[3] - b[1] >= send[3] - send[1]
+                               for b in boxes(screen(), SEND)), 30), "the command field is above the keyboard")
+    shot("4-keyboard")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     time.sleep(3)
 
@@ -187,6 +207,7 @@ def main():
     check(wait_buttons(lambda n: n not in (0, len(menu))), "buttons still work")
     shot("7-after-sleep")
     check(not crashed(), "no errors in the log")
+    annotate("notice", f"Android test, {abi}: passed", "\n".join(passed))
 
 
 if __name__ == "__main__":
