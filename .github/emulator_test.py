@@ -20,8 +20,9 @@ ACTIVITY = PACKAGE + "/org.kivy.android.PythonActivity"
 BUTTON, SEND = (0x26, 0x37, 0x46), (0x28, 0x7A, 0x70)
 STEP = 4  # the screenshot is examined in cells of 4x4 pixels
 
-apk, shots, abi = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
-shots.mkdir(parents=True, exist_ok=True)
+# Set from the command line in main(). The update check imports this file and
+# chooses them itself, so nothing happens here on import.
+apk, shots, abi = None, None, None
 passed = []
 
 
@@ -224,4 +225,6 @@ def main():
 
 
 if __name__ == "__main__":
+    apk, shots, abi = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+    shots.mkdir(parents=True, exist_ok=True)
     main()
