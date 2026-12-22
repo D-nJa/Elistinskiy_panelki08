@@ -127,8 +127,9 @@ class Sky(BoxLayout):
         day = self.period in ("morning", "day")
         self.orb_colour.rgba = get_color_from_hex("#FFD27A") + [0.9] if day else [0.92, 0.94, 0.86, 0.85]
         self.glow_colour.rgba = get_color_from_hex("#FFD27A") + [0.13] if day else [0.85, 0.9, 1, 0.08]
-        self.orb.pos = (x + width - dp(52), y + height - dp(42))
-        self.glow.pos = (self.orb.x - dp(35), self.orb.y - dp(35))
+        orb_x, orb_y = x + width - dp(52), y + height - dp(42)
+        self.orb.pos = (orb_x, orb_y)
+        self.glow.pos = (orb_x - dp(35), orb_y - dp(35))
         # Вывеска: ржавая полоса под названием и тушь по краям.
         band_height = self.title.height
         band_y = min(y + height - band_height, max(y, self.title.y))

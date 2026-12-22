@@ -183,3 +183,12 @@ class NinetiesTest(unittest.TestCase):
         self.assertEqual(pretty.rows_for(["Меню"]), [["Меню"]])
         # Nothing of the engine text can break the markup.
         self.assertIn("&bl;", pretty.format_answer("Встреча [id1|Петя] в 18:00"))
+
+    def test_graphics_instructions_have_no_xy(self):
+        """An Ellipse or a Rectangle has .pos, not .x/.y: the emulator crashed on that once."""
+        names = ("orb", "glow", "band", "band_edge", "edge", "mask", "frame", "shadow", "fill")
+        for path in ("sky.py", "main.py"):
+            source = (Path(__file__).with_name(path)).read_text(encoding="utf-8")
+            for name in names:
+                self.assertNotIn(f"self.{name}.x", source, f"{path}: self.{name}.x")
+                self.assertNotIn(f"self.{name}.y", source, f"{path}: self.{name}.y")
