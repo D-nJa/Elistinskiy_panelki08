@@ -2,45 +2,167 @@ name: Build Android APK
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ main ]
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
-  # TEMPORARY: the finished APK installed over an older build.
-  update:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Test the game engine
+        run: |
+          python -m pip install requests
+          python -m unittest -v test_offline
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip patch lbzip2 ccache cmake pkg-config \
+            autoconf automake autopoint libtool libltdl-dev \
+            zlib1g-dev libncurses-dev libffi-dev libssl-dev
+
+      - name: Install Buildozer outside a virtual environment
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --user buildozer==1.6.0 cython==0.29.36
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # Buildozer would install the newest build-tools on its own, but it breaks
+      # when that is a preview: "38.0.0-rc1" is requested as "38.0.0rc1", nothing
+      # gets installed and the build stops with "Aidl not found". So give it a
+      # complete SDK with fixed versions and tell it not to update anything.
+      - name: Prepare Android SDK
+        run: |
+          SDK="$HOME/android-sdk"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -print -quit)"
+          mkdir -p "$SDK/cmdline-tools"
+          cp -r "$(dirname "$(dirname "$SDKMANAGER")")" "$SDK/cmdline-tools/latest"
+          ln -s cmdline-tools/latest "$SDK/tools"
+          yes | "$SDK/tools/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null
+          "$SDK/tools/bin/sdkmanager" --sdk_root="$SDK" \
+            "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          test -x "$SDK/build-tools/35.0.0/aidl"
+          echo "APP_ANDROID_SDK_PATH=$SDK" >> "$GITHUB_ENV"
+          echo "APP_ANDROID_SKIP_UPDATE=True" >> "$GITHUB_ENV"
+
+      # A new APK installs over the old one, keeping the saved game, only if both
+      # are signed with the same key. Without this every run would create its own.
+      - name: Use the permanent debug signing key
+        run: |
+          install -D -m 600 signing/debug.keystore "$HOME/.android/debug.keystore"
+          # The runner sets XDG_CONFIG_HOME, and Gradle would look for the key there.
+          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
+
+      - name: Build debug APK
+        shell: bash
+        run: |
+          buildozer -v android debug 2>&1 | tee build.log
+          mv bin/*.apk elistinskie-panelki.apk
+
+      # Puts the cause on the run page, so there is no need to download the log for it.
+      - name: Show the end of the build log
+        if: failure()
+        run: |
+          [ -f build.log ] || exit 0
+          sed 's/\x1b\[[0-9;]*m//g' build.log | sed '/^# Command failed/,$d' | tail -c 24000 > tail.txt
+          split -b 3800 --numeric-suffixes=1 tail.txt part.
+          for part in part.*; do
+            text="$(iconv -c -t utf-8 "$part")"
+            text="${text//'%'/%25}"; text="${text//$'\r'/%0D}"; text="${text//$'\n'/%0A}"
+            echo "::error title=build.log $part::$text"
+          done
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+      # Without a ZIP around it a phone can download the APK and install it at once.
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          path: elistinskie-panelki.apk
+          archive: false
+          if-no-files-found: error
+
+      - name: Check that the permanent key was used
+        run: |
+          KEY="$(keytool -exportcert -keystore signing/debug.keystore -storepass android \
+            -alias androiddebugkey | sha256sum | cut -d' ' -f1)"
+          "$HOME/android-sdk/build-tools/35.0.0/apksigner" verify --print-certs elistinskie-panelki.apk > certs.txt
+          grep -q "$KEY" certs.txt || {
+            echo "::error::The APK is not signed with signing/debug.keystore and will not install over the previous one"
+            exit 1
+          }
+
+  # Installs the finished APK on Android emulators and plays a little. The first one
+  # runs its 64-bit part (Android 15), the second one the 32-bit part (Android 11).
+  emulator:
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api-level: 35
+            abi: arm64-v8a
+          - api-level: 30
+            abi: armeabi-v7a
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: emulator-apk
-          path: old
-          run-id: 50957799610
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v8
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download APK
+        uses: actions/download-artifact@v8
         with:
           name: elistinskie-panelki.apk
-          path: new
-          run-id: 50968108104
-          github-token: ${{ github.token }}
-      - run: |
+          path: apk
+
+      - name: Allow the emulator to use KVM
+        run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm --settle
-          python3 -m pip install --break-system-packages pillow
-          sha256sum old/* new/*
-      - uses: ReactiveCircus/android-emulator-runner@v2
+
+      - name: Install Pillow for the test
+        run: python3 -m pip install --break-system-packages pillow
+
+      - name: Play the game on Android (API ${{ matrix.api-level }})
+        uses: ReactiveCircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
           ram-size: 3072M
-          script: python3 -u .github/update_test.py old/*.apk shots x86_64 new/elistinskie-panelki.apk arm64-v8a > test.log 2>&1
-      - if: always()
-        run: python3 .github/show_results.py log 0
-      - if: always()
-        run: python3 .github/show_results.py images
+          script: python3 -u .github/emulator_test.py apk/elistinskie-panelki.apk shots ${{ matrix.abi }}
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots ${{ matrix.abi }}
+          path: shots
+          if-no-files-found: ignore
