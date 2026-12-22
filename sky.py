@@ -25,7 +25,9 @@ PALETTE = {
     "evening": ("#261C2A", "#5C3A33"),
     "night": ("#070D15", "#12222F"),
 }
-ACCENT = (0.851, 0.651, 0.341, 1)  # the warm lamp of the game: #D9A657
+RUST = (0.651, 0.251, 0.165, 1)   # вывеска: #A6402A
+INK = (0.165, 0.118, 0.071, 1)    # тушь: #2A1E12
+PAPER = (0.937, 0.890, 0.784, 1)  # бумага: #EFE3C8
 BANDS = 40  # the sky is a gradient of flat bands: cheaper and safer than a mesh
 # Elista on the horizon: panel houses, the golden hurul, camels on the steppe.
 SKYLINE = Path(__file__).with_name("pictures") / "elista_sky.png"
@@ -78,14 +80,20 @@ class Sky(BoxLayout):
                 self.skyline.texture = None  # loaded once the widget has a size
             if self.skyline:
                 self.canvas.add(self.skyline)
-            self.edge_colour = Color(*ACCENT)
-            self.edge = Line(width=dp(1.2))
+            self.band_colour = Color(*RUST)
+            self.band = Rectangle()
+            self.canvas.add(self.band)
+            self.band_edge_colour = Color(*INK)
+            self.band_edge = Line(width=dp(2))
+            self.canvas.add(self.band_edge)
+            self.edge_colour = Color(*INK)
+            self.edge = Line(width=dp(2))
             self.canvas.add(self.edge)
             self.canvas.add(self.particles)
         self.bind(pos=self.draw, size=self.draw)
         Window.bind(on_resize=self.draw)
         self.title = Label(text="[b]ЭЛИСТИНСКИЕ ПАНЕЛЬКИ[/b]", markup=True, font_size=dp(17),
-                           size_hint_y=None, height=dp(30), color=get_color_from_hex("#F5F7F8"),
+                           size_hint_y=None, height=dp(32), color=PAPER,
                            halign="left", valign="middle", padding=(dp(15), 0))
         self.title.bind(width=lambda instance, value: setattr(instance, "text_size", (value - dp(30), None)))
         self.add_widget(self.title)
@@ -121,7 +129,13 @@ class Sky(BoxLayout):
         self.glow_colour.rgba = get_color_from_hex("#FFD27A") + [0.13] if day else [0.85, 0.9, 1, 0.08]
         self.orb.pos = (x + width - dp(52), y + height - dp(42))
         self.glow.pos = (self.orb.x - dp(35), self.orb.y - dp(35))
-        self.edge.points = [x + dp(12), y, x + width - dp(12), y]
+        # Вывеска: ржавая полоса под названием и тушь по краям.
+        band_height = self.title.height
+        band_y = min(y + height - band_height, max(y, self.title.y))
+        self.band.pos = (x, band_y)
+        self.band.size = (width, band_height)
+        self.band_edge.points = [x, band_y, x + width, band_y]
+        self.edge.points = [x, y, x + width, y]
         for index, star in enumerate(self.stars):
             star.size = (dp(2), dp(2))
             star.pos = (x + width * (0.55 + 0.05 * index), y + height * (0.62 + 0.04 * (index % 4)))

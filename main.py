@@ -29,17 +29,18 @@ from sky import Sky
 BACKGROUND = Path(__file__).with_name("pictures") / "elista_bg.jpg"
 from symbols import markup
 
-# The colours of the game: dark panel walls, one warm lamp and the sand of the steppe.
+# Плакат девяностых: бумага, тушь, ржавчина и тёмное золото. Тень жёсткая, рамки толстые.
 COLOURS = {
-    "panel": "#16242D",
-    "panel_press": "#20353F",
-    "border": "#2C4450",
-    "accent": "#D9A657",
-    "accent_press": "#EFC684",
-    "text": "#EFF3F5",
-    "muted": "#9DAAB2",
+    "paper": "#EFE3C8",
+    "paper_dark": "#E0CEA8",
+    "ink": "#2A1E12",
+    "ink_soft": "#6E5C43",
+    "rust": "#A6402A",
+    "gold": "#9C6A16",
+    "teal": "#3E6B63",
     "deep": "#0B141B",
 }
+SHADOW = 3  # px of the hard shadow under the panels
 
 
 def colour(name, alpha=1.0):
@@ -48,13 +49,15 @@ def colour(name, alpha=1.0):
 
 
 class Rounded:
-    """A flat panel with a thin edge, drawn behind a widget."""
+    """A paper panel with a thick edge and a hard shadow, drawn behind a widget."""
 
-    radius = 16
+    radius = 6
 
-    def build_panel(self, fill, edge, width=1):
+    def build_panel(self, fill, edge, width=2):
         self.radius = dp(self.radius)
         with self.canvas.before:
+            self.shadow_colour = Color(0.06, 0.04, 0.02, 0.5)
+            self.shadow = RoundedRectangle(radius=[self.radius])
             self.fill_colour = Color(*fill)
             self.fill = RoundedRectangle(radius=[self.radius])
             self.edge_colour = Color(*edge)
@@ -62,24 +65,27 @@ class Rounded:
         self.bind(pos=self.paint_panel, size=self.paint_panel)
 
     def paint_panel(self, *_):
+        offset = dp(SHADOW)
+        self.shadow.pos = (self.x + offset, self.y - offset)
+        self.shadow.size = self.size
         self.fill.pos, self.fill.size = self.pos, self.size
         self.edge.rounded_rectangle = (self.x, self.y, self.width, self.height, self.radius)
 
 
 class CardLabel(Rounded, Label):
-    """The answer of the game: text on a panel, not on the bare street."""
+    """Ответ игры: бумажный лист с толстой рамкой."""
 
-    radius = 16
+    radius = 8
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.build_panel(colour("panel", 0.94), colour("border"))
+        self.build_panel(colour("paper", 0.97), colour("ink"))
 
 
 class PanelButton(Rounded, Button):
     """A button of the game: rounded, thin edge, a warm press."""
 
-    radius = 13
+    radius = 8
 
     def __init__(self, primary=False, **kwargs):
         kwargs.setdefault("background_normal", "")
@@ -91,54 +97,55 @@ class PanelButton(Rounded, Button):
         kwargs.setdefault("halign", "center")
         kwargs.setdefault("valign", "middle")
         kwargs.setdefault("font_size", sp(14))
-        kwargs.setdefault("color", colour("deep") if primary else colour("text"))
+        kwargs.setdefault("color", colour("paper") if primary else colour("ink"))
         super().__init__(**kwargs)
         self.primary = primary
-        self.build_panel(colour("accent") if primary else colour("panel", 0.96),
-                         colour("accent_press") if primary else colour("border"))
+        self.build_panel(colour("rust") if primary else colour("paper", 0.97), colour("ink"))
         self.bind(state=self.paint_state)
         self.bind(width=lambda instance, value: setattr(instance, "text_size", (value - dp(14), None)))
 
     def paint_state(self, *_):
         pressed = self.state == "down"
         if self.primary:
-            self.fill_colour.rgba = colour("accent_press") if pressed else colour("accent")
+            self.fill_colour.rgba = colour("ink") if pressed else colour("rust")
         else:
-            self.fill_colour.rgba = colour("panel_press") if pressed else colour("panel", 0.96)
+            self.fill_colour.rgba = colour("paper_dark") if pressed else colour("paper", 0.97)
+        # Нажали — тень пропала, кнопка легла на бумагу.
+        self.shadow_colour.a = 0.0 if pressed else 0.5
 
 
 class PanelInput(Rounded, TextInput):
     """The command field: the same panel, with a lamp-coloured cursor."""
 
-    radius = 14
+    radius = 8
 
     def __init__(self, **kwargs):
         kwargs.setdefault("background_normal", "")
         kwargs.setdefault("background_active", "")
         kwargs.setdefault("background_color", (0, 0, 0, 0))
-        kwargs.setdefault("foreground_color", colour("text"))
-        kwargs.setdefault("cursor_color", colour("accent"))
-        kwargs.setdefault("hint_text_color", colour("muted"))
+        kwargs.setdefault("foreground_color", colour("ink"))
+        kwargs.setdefault("cursor_color", colour("rust"))
+        kwargs.setdefault("hint_text_color", colour("ink_soft"))
         kwargs.setdefault("font_size", sp(15))
         kwargs.setdefault("padding", [dp(14), dp(13), dp(14), dp(13)])
         super().__init__(**kwargs)
-        self.build_panel(colour("panel", 0.96), colour("border"))
+        self.build_panel(colour("paper", 0.97), colour("ink"))
 
 
-CHIP_COLOURS = {"money": "#D9A657", "health": "#CE7B6B", "energy": "#7FB1AA", "weather": "#9DB0BB"}
+CHIP_COLOURS = {"money": "#9C6A16", "health": "#A6402A", "energy": "#3E6B63", "weather": "#6E5C43"}
 
 
 class Chip(Rounded, Label):
     """Одна плашка состояния: деньги, здоровье, энергия, погода."""
 
-    radius = 11
+    radius = 6
 
     def __init__(self, text, kind="weather", **kwargs):
         super().__init__(text=markup(text), markup=True, font_size=sp(13), bold=True,
                          size_hint=(None, None), height=dp(32), halign="center", valign="middle",
                          padding=(dp(11), 0),
-                         color=get_color_from_hex(CHIP_COLOURS.get(kind, "#9DB0BB")), **kwargs)
-        self.build_panel(colour("panel", 0.96), colour("border"))
+                         color=get_color_from_hex(CHIP_COLOURS.get(kind, "#6E5C43")), **kwargs)
+        self.build_panel(colour("paper", 0.97), colour("ink"))
         self.bind(texture_size=self.fit_text)
 
     def fit_text(self, *_):
@@ -172,25 +179,29 @@ class PictureFrame(StencilView):
         with self.canvas.before:
             Color(1, 1, 1, 1)
             self.mask = RoundedRectangle(radius=[dp(18)])
+        with self.canvas.after:
+            self.frame_colour = Color(*colour("ink"))
+            self.frame = Line(rounded_rectangle=(0, 0, 0, 0, dp(18)), width=dp(2))
         self.bind(pos=self.cut, size=self.cut)
 
     def cut(self, *_):
         self.mask.pos, self.mask.size = self.pos, self.size
+        self.frame.rounded_rectangle = (self.x, self.y, self.width, self.height, dp(18))
 
 
 class CarCard(Rounded, BoxLayout):
     """The player's car as a card, for when there is no photo of it in pictures/."""
 
-    radius = 16
+    radius = 8
 
     def __init__(self, **kwargs):
         super().__init__(orientation="vertical", size_hint_y=None, height=0,
                          padding=(dp(16), dp(9)), **kwargs)
-        self.build_panel(colour("panel", 0.94), colour("accent", 0.55))
+        self.build_panel(colour("paper", 0.97), colour("rust"))
         self.name = Label(text="", markup=True, font_size=sp(17), bold=True, halign="left",
-                          valign="middle", color=colour("text"))
+                          valign="middle", color=colour("ink"))
         self.note = Label(text="", markup=True, font_size=sp(13), halign="left", valign="middle",
-                          color=colour("muted"))
+                          color=colour("ink_soft"))
         for label in (self.name, self.note):
             label.bind(size=lambda instance, val: setattr(instance, "text_size", val))
             self.add_widget(label)
@@ -215,7 +226,7 @@ class PanelkiApp(App):
         self.background = None
         if BACKGROUND.exists():
             with root.canvas.before:
-                Color(1, 1, 1, 0.55)
+                Color(1, 1, 1, 0.62)
                 self.background = Rectangle(source=str(BACKGROUND))
             root.bind(pos=self.fit_background, size=self.fit_background)
         self.fit_system_bars()
@@ -229,7 +240,7 @@ class PanelkiApp(App):
                                         bar_width=dp(3), scroll_type=["bars", "content"])
         self.answer = CardLabel(
             text="Загрузка города…", markup=True, size_hint_y=None,
-            color=colour("text"), font_size=sp(15.5), line_height=1.15,
+            color=colour("ink"), font_size=sp(15.5), line_height=1.15,
             halign="left", valign="top", padding=(dp(16), dp(13))
         )
         self.answer.bind(width=lambda inst, val: setattr(inst, "text_size", (val - dp(32), None)))
@@ -254,7 +265,7 @@ class PanelkiApp(App):
         root.add_widget(self.buttons_scroll)
 
         bottom = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(9))
-        self.entry = PanelInput(hint_text="Или введи команду…", multiline=False)
+        self.entry = PanelInput(hint_text="КОМАНДА", multiline=False)
         self.entry.bind(on_text_validate=lambda *_: self.send_typed())
         send_btn = PanelButton(text="→", primary=True, size_hint_x=None, width=dp(56), font_size=sp(20))
         bottom.add_widget(self.entry)
@@ -298,7 +309,7 @@ class PanelkiApp(App):
         for row in rows_for(self.items):
             row_box = GridLayout(cols=max(1, len(row)), spacing=dp(9), size_hint_y=None, height=dp(52))
             for item in row:
-                btn = PanelButton(text=markup(item["label"]))
+                btn = PanelButton(text=markup(item["label"].upper()))
                 btn.bind(on_release=lambda instance, data=item: self.send_button(data))
                 row_box.add_widget(btn)
             self.buttons_box.add_widget(row_box)

@@ -174,8 +174,9 @@ class NinetiesTest(unittest.TestCase):
         self.assertIn(("5 000 ₽", "money"), values)
         self.assertNotIn("5 000 ₽", rest)
         markup = pretty.format_answer(rest)
-        self.assertIn("[size=19]", markup)          # the title is bigger
-        self.assertIn("[color=93A3AC]", markup)     # the state line is muted
+        self.assertIn("[size=20]", markup)          # the title is bigger
+        self.assertIn("[color=A6402A]", markup)     # and it is the rust of the signboard
+        self.assertIn("[color=6E5C43]", markup)     # the state line is muted
         self.assertNotIn("5 000 ₽", markup)
         # Buttons go two in a row, and a screen with one button keeps it wide.
         self.assertEqual([len(row) for row in pretty.rows_for([1, 2, 3, 4, 5])], [2, 2, 1])

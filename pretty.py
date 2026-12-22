@@ -7,10 +7,12 @@
 """
 import re
 
-MUTED = "93A3AC"
-GOLD = "D9A657"
-TEAL = "7FB1AA"
-DIM = "B8C4CA"
+# Плакат девяностых: бумага, тушь и ржавчина. Текст тёмный, деньги — тёмное золото.
+MUTED = "6E5C43"
+GOLD = "9C6A16"
+TEAL = "3E6B63"
+RUST = "A6402A"
+INK = "2A1E12"
 
 # «5 000 ₽», «12 500 ₽» — деньги всегда с неразрывным пробелом или обычным.
 MONEY = re.compile(r"(\d(?:[\d\u00a0 ]*\d)?)\s?₽")
@@ -23,6 +25,12 @@ META = re.compile(r"^[^:]{2,40}·[^:]{2,40}")
 def escape(text):
     """Текст игры может содержать квадратные скобки: Kivy принял бы их за разметку."""
     return (text or "").replace("&", "&amp;").replace("[", "&bl;")
+
+
+def shout(text):
+    """Заглавные буквы, но не трогая служебные последовательности разметки."""
+    return (text.replace("&bl;", "\x00").replace("&amp;", "\x01")
+            .upper().replace("\x00", "&bl;").replace("\x01", "&amp;"))
 
 
 def shine(line):
@@ -41,8 +49,8 @@ def format_answer(text):
     out = []
     head = lines[0]
     # Первая строка — название экрана: крупно, с золотой чертой под ним.
-    out.append(f"[b][size=19]{shine(head)}[/size][/b]")
-    out.append(f"[color={GOLD}]———[/color]")
+    out.append(f"[b][size=20][color={RUST}]{shine(shout(head))}[/color][/size][/b]")
+    out.append(f"[color={RUST}]————————[/color]")
     body = lines[1:]
     for index, line in enumerate(body):
         if META.match(line) and ":" not in line.split("·")[0]:
