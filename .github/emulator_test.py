@@ -1,0 +1,160 @@
+"""Install the APK on a running emulator and play a little: does the game really work?
+
+Usage: python .github/emulator_test.py <file.apk> <folder for screenshots>
+Buttons are found on the screenshot by their colours from main.py.
+"""
+import io
+import re
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from PIL import Image
+
+PACKAGE = "ru.panelki.elistinskiepanelki"
+ACTIVITY = PACKAGE + "/org.kivy.android.PythonActivity"
+BUTTON, SEND = (0x26, 0x37, 0x46), (0x28, 0x7A, 0x70)
+STEP = 4  # the screenshot is examined in cells of 4x4 pixels
+
+apk, shots = Path(sys.argv[1]), Path(sys.argv[2])
+shots.mkdir(parents=True, exist_ok=True)
+
+
+def adb(*args, binary=False):
+    out = subprocess.run(["adb", *args], capture_output=True, timeout=300)
+    return out.stdout if binary else (out.stdout + out.stderr).decode("utf-8", "replace")
+
+
+def screen():
+    return Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", binary=True))).convert("RGB")
+
+
+def boxes(image, colour):
+    """Solid rectangles of the colour as (left, top, right, bottom), in reading order."""
+    small = image.resize((image.width // STEP, image.height // STEP), Image.NEAREST)
+    w, h = small.size
+    data = small.tobytes()
+    left = {i for i in range(w * h)
+            if all(abs(data[3 * i + k] - colour[k]) <= 3 for k in range(3))}
+    found = []
+    while left:
+        queue = [left.pop()]
+        xs, ys = [], []
+        while queue:
+            i = queue.pop()
+            x, y = i % w, i // w
+            xs.append(x)
+            ys.append(y)
+            for j, inside in ((i - 1, x > 0), (i + 1, x < w - 1), (i - w, y > 0), (i + w, y < h - 1)):
+                if inside and j in left:
+                    left.remove(j)
+                    queue.append(j)
+        if max(xs) - min(xs) > 20 and max(ys) - min(ys) > 15:
+            found.append(tuple(STEP * v for v in (min(xs), min(ys), max(xs), max(ys))))
+    return sorted(found, key=lambda b: (b[1] // 40, b[0]))
+
+
+def tap(box, where=0.5):
+    adb("shell", "input", "tap", str(int(box[0] + (box[2] - box[0]) * where)), str((box[1] + box[3]) // 2))
+
+
+def log():
+    return adb("logcat", "-d", "-s", "python:*", "AndroidRuntime:E", "DEBUG:F", "libc:F")
+
+
+def check(condition, message):
+    print(("OK    " if condition else "FAIL  ") + message, flush=True)
+    if not condition:
+        screen().save(shots / "failure.png")
+        print(log()[-12000:], flush=True)
+        sys.exit(1)
+
+
+def wait_for(condition, seconds):
+    until = time.time() + seconds
+    while time.time() < until:
+        if condition():
+            return True
+        if re.search(r"Traceback|FATAL EXCEPTION|Fatal signal", log()):
+            return False
+        time.sleep(2)
+    return False
+
+
+def wait_buttons(test, seconds=30):
+    return wait_for(lambda: test(len(boxes(screen(), BUTTON))), seconds)
+
+
+def shot(name):
+    time.sleep(1)
+    image = screen()
+    image.save(shots / f"{name}.png")
+    return image
+
+
+def player():
+    """Money and finished shifts from the save on the device."""
+    with tempfile.TemporaryDirectory() as folder:
+        for name in ("city.db", "city.db-wal"):
+            data = adb("exec-out", "run-as", PACKAGE, "cat", "files/" + name, binary=True)
+            if data and b"No such file" not in data[:200]:
+                (Path(folder) / name).write_bytes(data)
+        db = sqlite3.connect(Path(folder) / "city.db")
+        row = db.execute("SELECT cash, shifts FROM players JOIN life USING(id) WHERE id=1").fetchone()
+        db.close()
+        return row
+
+
+def launch():
+    adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+
+
+def main():
+    check("Success" in adb("install", "-r", str(apk)), f"{apk.name} installs")
+    print("ABI:", re.findall(r"primaryCpuAbi=\S+", adb("shell", "dumpsys", "package", PACKAGE)))
+    adb("logcat", "-c")
+    launch()
+    check(wait_buttons(lambda n: n >= 12, 240), "the game starts and shows the main menu")
+    menu = boxes(shot("1-menu"), BUTTON)
+    before = player()
+
+    tap(menu[1])
+    check(wait_buttons(lambda n: n != len(menu)), "a button opens another screen")
+    work = boxes(shot("2-work"), BUTTON)
+    tap(work[0])
+    time.sleep(3)
+    shot("3-shift")
+    after = player()
+    check(after[1] == before[1] + 1 and after[0] > before[0], f"a shift is paid and saved: {before} -> {after}")
+
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    check(wait_buttons(lambda n: n == len(menu)), "Back returns to the main menu")
+
+    send = boxes(screen(), SEND)[0]
+    tap((40, send[1], send[0] - 20, send[3]))
+    check(wait_for(lambda: "mInputShown=true" in adb("shell", "dumpsys", "input_method"), 30), "the keyboard opens")
+    raised = boxes(shot("4-keyboard"), SEND)
+    check(bool(raised) and raised[0][1] < send[1], f"the command field is above the keyboard: {send} -> {raised}")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    time.sleep(3)
+
+    adb("shell", "am", "force-stop", PACKAGE)
+    launch()
+    check(wait_buttons(lambda n: n == len(menu), 120), "the game starts again")
+    shot("5-restarted")
+    check(player() == after, "progress is kept after a restart")
+
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    time.sleep(3)
+    check(PACKAGE not in "".join(re.findall(r"ResumedActivity.*", adb("shell", "dumpsys", "activity", "activities"))),
+          "Back in the main menu leaves the game")
+    launch()
+    check(wait_buttons(lambda n: n == len(menu)), "the game comes back from the background")
+    shot("6-resumed")
+    check(not re.search(r"Traceback|FATAL EXCEPTION|Fatal signal", log()), "no errors in the log")
+
+
+main()

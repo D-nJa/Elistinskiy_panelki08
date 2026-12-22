@@ -2,6 +2,10 @@ name: Build Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      apk_run:
+        description: TEMPORARY run id to take the APK from
+        default: ''
   push:
     branches: [ main ]
 
@@ -10,6 +14,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ !inputs.apk_run }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -99,3 +104,75 @@ jobs:
           name: elistinskie-panelki-apk
           path: bin/*.apk
           if-no-files-found: error
+
+  # Installs the finished APK on an Android emulator and plays a little.
+  emulator:
+    needs: build
+    if: ${{ !cancelled() && (inputs.apk_run || needs.build.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api-level: 30
+            target: default
+          - api-level: 35
+            target: google_apis
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download APK
+        uses: actions/download-artifact@v8
+        with:
+          name: elistinskie-panelki-apk
+          path: apk
+          run-id: ${{ inputs.apk_run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Allow the emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm --settle
+          python3 -m pip install --break-system-packages pillow
+
+      - name: Play the game on Android (API ${{ matrix.api-level }})
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 3072M
+          script: python3 -u .github/emulator_test.py apk/*.apk shots 2>&1 | tee test.log
+
+      - name: TEMPORARY show results
+        if: always()
+        run: |
+          python3 - <<'E'
+          import base64, glob, io, os
+          from PIL import Image
+          esc = lambda s: s.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          if os.path.exists('test.log'):
+              t = open('test.log', encoding='utf-8', errors='replace').read()
+              print('::notice title=log-head::' + esc(t[:3900]))
+              if len(t) > 3900:
+                  print('::notice title=log-tail::' + esc(t[-3900:]))
+          out = []
+          for f in sorted(glob.glob('shots/*.png')):
+              im = Image.open(f).convert('RGB'); im = im.resize((360, round(im.height * 360 / im.width)), Image.LANCZOS)
+              b = io.BytesIO(); im.save(b, 'WEBP', quality=45, method=6)
+              d = base64.b64encode(b.getvalue()).decode()
+              n = os.path.basename(f)[:-4]
+              for k in range(0, len(d), 4000):
+                  out.append((f'{n}.{k // 4000}', d[k:k + 4000]))
+          kinds = ['warning', 'error', 'notice']
+          for i, (n, d) in enumerate(out[:28]):
+              print(f'::{kinds[i // 10]} title=img {n}::{d}')
+          print('chunks', len(out))
+          E

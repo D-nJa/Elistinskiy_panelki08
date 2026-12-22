@@ -32,6 +32,25 @@ class OfflineGameSmokeTest(unittest.TestCase):
             self.assertNotIn(f"Наличные: {before} ₽", screen["text"])
             game.close()
 
+    def test_answers_are_styled_for_the_player(self):
+        with tempfile.TemporaryDirectory() as save_dir:
+            game = OfflineGame(save_dir)
+            menu = game.start()
+            self.assertIn("❤️ 100%", menu["text"])
+            self.assertNotIn("За 5 минут", menu["text"])
+            self.assertIn("👤 Житель\n", click(game, menu, "Профиль")["text"])
+            game.close()
+
+    def test_story_log_shows_the_chosen_option(self):
+        for option in (0, 1):
+            with self.subTest(option=option), tempfile.TemporaryDirectory() as save_dir:
+                game = OfflineGame(save_dir)
+                screen = click(game, click(game, game.start(), "Улицы"), "Тени Элисты")
+                chosen = screen["buttons"][option][0]["label"]
+                screen = click(game, screen, chosen)
+                self.assertIn(chosen, click(game, screen, "Мой путь")["text"])
+                game.close()
+
 
 if __name__ == "__main__":
     unittest.main()
