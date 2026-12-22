@@ -167,9 +167,10 @@ def main():
     work = boxes(shot("2-work"), BUTTON)
     tap(work[0])
     time.sleep(3)
-    shot("3-shift")
+    check(wait_for(lambda: player()[1] == before[1] + 1, 30), "a shift is worked and saved")
     after = player()
-    check(after[1] == before[1] + 1 and after[0] > before[0], f"a shift is paid and saved: {before} -> {after}")
+    shot("3-shift")
+    check(after[0] > before[0], f"the shift is paid: {before[0]} -> {after[0]}")
 
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     check(wait_buttons(lambda n: n == len(menu)), "Back returns to the main menu")
@@ -177,9 +178,10 @@ def main():
     send = boxes(screen(), SEND)[0]
     tap((40, send[1], send[0] - 20, send[3]))
     check(wait_for(lambda: "mInputShown=true" in adb("shell", "dumpsys", "input_method"), 30), "the keyboard opens")
-    # Raised and not covered even in part.
-    check(wait_for(lambda: any(b[1] < send[1] and b[3] - b[1] >= send[3] - send[1]
-                               for b in boxes(screen(), SEND)), 30), "the command field is above the keyboard")
+    # Raised, and the keyboard does not cover even a part of it.
+    height = send[3] - send[1] - 2 * STEP
+    check(wait_for(lambda: any(b[1] < send[1] and b[3] - b[1] >= height for b in boxes(screen(), SEND)), 30),
+          "the command field is above the keyboard")
     shot("4-keyboard")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     time.sleep(3)

@@ -16,6 +16,10 @@ adb("push", "main.py", "/data/local/tmp/main.py")
 print(adb("shell", "run-as " + t.PACKAGE + " sh -c 'cp /data/local/tmp/main.py files/app/main.py && rm -f files/app/main.pyc && ls -l files/app/main.py'"), flush=True)
 adb("shell", "am", "force-stop", t.PACKAGE)
 t.install = lambda: True
+if int(prop("ro.build.version.sdk")) < 30:
+    # Android 7 keeps the surface while the screen is off, so look at the power state as well.
+    surface = t.gone
+    t.gone = lambda: surface() + ("mWakefulness=Asleep" in adb("shell", "dumpsys", "power"))
 t.main()
 
 # Typing on the on-screen keyboard, one letter after another, and its Enter key.
