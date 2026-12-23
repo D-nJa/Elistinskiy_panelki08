@@ -192,3 +192,17 @@ class NinetiesTest(unittest.TestCase):
             for name in names:
                 self.assertNotIn(f"self.{name}.x", source, f"{path}: self.{name}.x")
                 self.assertNotIn(f"self.{name}.y", source, f"{path}: self.{name}.y")
+
+    def test_the_palette_keeps_buttons_apart_from_cards(self):
+        """The emulator finds buttons by colour: they must not look like the cards."""
+        import ast
+        source = (Path(__file__).with_name("main.py")).read_text(encoding="utf-8")
+        table = None
+        for node in ast.parse(source).body:
+            if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "COLOURS":
+                table = ast.literal_eval(node.value)
+        self.assertIsNotNone(table)
+        self.assertNotEqual(table["paper_dark"], table["paper"])
+        self.assertNotIn(table["stamp"], (table["paper"], table["paper_dark"], table["rust"]))
+        for name in ("paper", "paper_dark", "stamp", "ink", "rust", "gold", "teal"):
+            self.assertRegex(table[name], r"^#[0-9A-F]{6}$")

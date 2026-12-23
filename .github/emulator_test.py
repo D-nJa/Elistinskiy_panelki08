@@ -4,6 +4,7 @@ Usage: python .github/emulator_test.py <file.apk> <folder for screenshots> <ABI>
 The ABI chooses the part of the APK to be tested: arm64-v8a, armeabi-v7a or x86_64.
 Buttons are found on the screenshot by their colours from main.py.
 """
+import ast
 import io
 import re
 import sqlite3
@@ -17,8 +18,25 @@ from PIL import Image
 
 PACKAGE = "ru.panelki.elistinskiepanelki"
 ACTIVITY = PACKAGE + "/org.kivy.android.PythonActivity"
+def palette(name, fallback):
+    """The colour of a widget, taken from the palette of main.py itself.
+
+    Hard-coded colours went stale twice, and every time the emulator "failed to
+    find the menu" while the game was fine. Now the colours follow the game.
+    """
+    try:
+        source = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
+        for node in ast.parse(source).body:
+            if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "COLOURS":
+                value = ast.literal_eval(node.value)[name].lstrip("#")
+                return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
+    except Exception:
+        pass
+    return fallback
+
+
 # The paper button of the poster interface and the stamp of the send button.
-BUTTON, SEND = (0xE0, 0xCE, 0xA8), (0x9C, 0x6A, 0x16)
+BUTTON, SEND = palette("paper_dark", (0xDF, 0xCB, 0xA2)), palette("stamp", (0x9C, 0x6A, 0x16))
 STEP = 4  # the screenshot is examined in cells of 4x4 pixels
 
 # Set from the command line in main(). The update check imports this file and
