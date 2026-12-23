@@ -206,3 +206,11 @@ class NinetiesTest(unittest.TestCase):
         self.assertNotIn(table["stamp"], (table["paper"], table["paper_dark"], table["rust"]))
         for name in ("paper", "paper_dark", "stamp", "ink", "rust", "gold", "teal"):
             self.assertRegex(table[name], r"^#[0-9A-F]{6}$")
+
+    def test_the_header_exists_before_the_system_bars_are_measured(self):
+        """The sky lives above the status bar, so it must be built before it is resized."""
+        source = (Path(__file__).with_name("main.py")).read_text(encoding="utf-8")
+        build = source.split("def build(self)", 1)[1]
+        self.assertLess(build.index("self.sky = Sky()"), build.index("self.fit_system_bars()"))
+        # And the panel is asked where to put the pieces, so it is never clipped on a phone.
+        self.assertIn('getattr(self, "sky", None)', source)

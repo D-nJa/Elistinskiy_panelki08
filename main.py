@@ -239,12 +239,12 @@ class PanelkiApp(App):
                 Color(1, 1, 1, 0.62)
                 self.background = Rectangle(source=str(BACKGROUND))
             root.bind(pos=self.fit_background, size=self.fit_background)
-        self.fit_system_bars()
-        Window.bind(size=self.fit_system_bars, on_keyboard=self.on_key)
-        Window.bind(on_resize=self.on_resize)
         # The sky of the game itself: colour by the time of day, snow or rain by the forecast.
         self.sky = Sky()
         root.add_widget(self.sky)
+        self.fit_system_bars()
+        Window.bind(size=self.fit_system_bars, on_keyboard=self.on_key)
+        Window.bind(on_resize=self.on_resize)
 
         self.answer_scroll = ScrollView(size_hint=(1, 1), do_scroll_x=False,
                                         bar_width=dp(3), scroll_type=["bars", "content"])
@@ -296,7 +296,9 @@ class PanelkiApp(App):
             if insets and Window.height >= decor.getHeight():
                 top, bottom = insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetBottom()
         # The sky is drawn behind the status bar, the rest of the screen keeps clear of it.
-        self.sky.height = dp(84) + top
+        sky = getattr(self, "sky", None)
+        if sky is not None:
+            sky.height = dp(84) + top
         self.layout.padding = (dp(10), 0, dp(10), dp(10) + bottom)
 
     def on_key(self, window, key, *_):
