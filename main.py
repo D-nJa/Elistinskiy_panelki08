@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 
 from kivy.config import Config
@@ -105,6 +106,13 @@ class PanelButton(Rounded, Button):
         self.build_panel(colour("stamp") if primary else colour("paper_dark"), colour("ink"))
         self.bind(state=self.paint_state)
         self.bind(width=lambda instance, value: setattr(instance, "text_size", (value - dp(14), None)))
+        self.bind(text=self.fit_label)
+        self.fit_label(self, self.text)
+
+    def fit_label(self, instance, text):
+        """Long captions like ХАРАКТЕРИСТИКИ get a smaller face, not an ellipsis."""
+        plain = re.sub(r"\[[^\]]*\]", "", text or "")
+        instance.font_size = sp(12) if len(plain) > 15 else sp(14)
 
     def paint_state(self, *_):
         pressed = self.state == "down"
