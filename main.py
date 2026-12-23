@@ -14,6 +14,7 @@ from kivy.logger import Logger
 from kivy.metrics import dp, sp
 from kivy.graphics import Color, Line, Rectangle, RoundedRectangle
 from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.button import Button
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.image import Image
@@ -26,8 +27,8 @@ from kivy.utils import get_color_from_hex, platform
 from offline_engine import OfflineGame
 from pretty import chips, format_answer, rows_for
 from sky import Sky
+from winter import WinterScene
 
-BACKGROUND = Path(__file__).with_name("pictures") / "elista_bg.jpg"
 from symbols import decorate, markup
 
 # Плакат девяностых: бумага, тушь, ржавчина и тёмное золото. Тень жёсткая, рамки толстые.
@@ -231,15 +232,13 @@ class PanelkiApp(App):
         # The command field is at the very bottom: lift it above the on-screen keyboard.
         Window.softinput_mode = "below_target"
         self.game = OfflineGame(self.user_data_dir)
+        # Behind every screen: the winter steppe of Elista, alive — snow, light, windows.
+        self.scene = WinterScene(size_hint=(1, 1))
+        self.stage = FloatLayout()
+        self.stage.add_widget(self.scene)
         self.layout = root = BoxLayout(orientation="vertical", spacing=dp(9))
-        # Behind every screen: evening over Elista, drawn by elista_art.py.
-        self.background = None
-        if BACKGROUND.exists():
-            with root.canvas.before:
-                Color(1, 1, 1, 0.62)
-                self.background = Rectangle(source=str(BACKGROUND))
-            root.bind(pos=self.fit_background, size=self.fit_background)
-        # The sky of the game itself: colour by the time of day, snow or rain by the forecast.
+        self.stage.add_widget(root)
+        # The signboard of the game hangs at the very top, under the status bar.
         self.sky = Sky()
         root.add_widget(self.sky)
         self.fit_system_bars()
@@ -283,7 +282,7 @@ class PanelkiApp(App):
         root.add_widget(bottom)
 
         self.render(self.game.start())
-        return root
+        return self.stage
 
     def fit_system_bars(self, *_):
         """Keep clear of the status and navigation bars, which Android 15+ draws over the app."""
@@ -298,7 +297,7 @@ class PanelkiApp(App):
         # The sky is drawn behind the status bar, the rest of the screen keeps clear of it.
         sky = getattr(self, "sky", None)
         if sky is not None:
-            sky.height = dp(84) + top
+            sky.height = dp(60) + top
         self.layout.padding = (dp(10), 0, dp(10), dp(10) + bottom)
 
     def on_key(self, window, key, *_):
@@ -316,6 +315,7 @@ class PanelkiApp(App):
         self.status.show(values)
         self.answer.text = decorate(format_answer(rest))
         self.sky.set_weather(result.get("weather") or {})
+        self.scene.set_weather(result.get("weather") or {})
         self.show_picture(result.get("picture"))
         self.card.show(result.get("car"))
         self.items = [item for row in result.get("buttons", []) for item in row]
@@ -339,22 +339,6 @@ class PanelkiApp(App):
 
     def on_resize(self, *_):
         self.fit_scrolls()
-
-    def fit_background(self, *_):
-        """Cover the window with the picture instead of stretching it."""
-        rect = self.background
-        if not rect:
-            return
-        texture = rect.texture
-        width, height = self.layout.size
-        if not (texture and width and height and texture.size[0] and texture.size[1]):
-            return
-        tw, th = texture.size
-        rect.size, rect.pos = (width, height), self.layout.pos
-        k = max(width / tw, height / th)
-        u, v = width / (k * tw), height / (k * th)
-        du, dv = (1 - u) / 2, (1 - v) / 2
-        rect.tex_coords = (du, dv, du + u, dv, du + u, dv + v, du, dv + v)
 
     def show_picture(self, path):
         """One picture at a time: the previous texture is dropped instead of kept in memory."""
