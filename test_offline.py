@@ -206,6 +206,8 @@ class NinetiesTest(unittest.TestCase):
         self.assertIsNotNone(table)
         self.assertNotEqual(table["paper_dark"], table["paper"])
         self.assertNotIn(table["stamp"], (table["paper"], table["paper_dark"], table["rust"]))
+        # Плашки состояния не того же цвета, что кнопки: эмулятор ищет кнопки по цвету.
+        self.assertNotEqual(table["chip"], table["paper_dark"])
         for name in ("paper", "paper_dark", "stamp", "ink", "rust", "gold", "teal"):
             self.assertRegex(table[name], r"^#[0-9A-F]{6}$")
 

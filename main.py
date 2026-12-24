@@ -36,6 +36,7 @@ COLOURS = {
     "paper": "#18243C",          # карточки и окна
     "paper_dark": "#22304D",     # кнопки: на тон светлее карточек
     "paper_press": "#2C3D60",
+    "chip": "#1B2740",           # плашки состояния: не цвет кнопок, иначе их путают
     "stamp": "#F5C45A",          # золото: кнопка отправки и акценты
     "ink": "#EAF0FA",            # основной текст — светлый
     "ink_soft": "#93A3BF",       # подписи и пояснения
@@ -173,7 +174,7 @@ class Chip(Rounded, Label):
                          size_hint=(None, None), height=dp(32), halign="center", valign="middle",
                          padding=(dp(11), 0),
                          color=get_color_from_hex(CHIP_COLOURS.get(kind, "#93A3BF")), **kwargs)
-        self.build_panel(colour("paper_dark"), colour("line"))
+        self.build_panel(colour("chip"), colour("line"))
         self.bind(texture_size=self.fit_text)
 
     def fit_text(self, *_):
