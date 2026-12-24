@@ -128,7 +128,9 @@ class NinetiesTest(unittest.TestCase):
         import pathlib
         folder = pathlib.Path(__file__).with_name("pictures")
         # No Pillow here: the CI installs it later, so the pictures are checked by their heads.
-        for name, magic in (("elista_bg.jpg", b"\xff\xd8"), ("elista_sky.png", b"\x89PNG")):
+        for name, magic in (("elista_bg.jpg", b"\xff\xd8"), ("elista_sky.png", b"\x89PNG"),
+                            ("scene_day.jpg", b"\xff\xd8"), ("scene_evening.jpg", b"\xff\xd8"),
+                            ("scene_night.jpg", b"\xff\xd8")):
             path = folder / name
             self.assertTrue(path.exists(), name)
             self.assertTrue(path.read_bytes()[:2] == magic or path.read_bytes()[:4] == magic, name)
@@ -140,11 +142,13 @@ class NinetiesTest(unittest.TestCase):
             self.assertLess(path.stat().st_size, 90_000, path.name)
         self.assertLess((folder / "elista_bg.jpg").stat().st_size, 120_000)
 
-    def test_the_sky_survives_an_empty_forecast(self):
-        """The widget starts before the game says a word: an empty forecast must not crash."""
-        source = (Path(__file__).with_name("sky.py")).read_text(encoding="utf-8")
-        self.assertIn("weather = weather or {}", source)   # the widget starts with no forecast at all
-        self.assertNotIn(".split()[-1]", source)          # the line that crashed the app
+    def test_the_scene_survives_an_empty_forecast(self):
+        """The scene starts before the game says a word: an empty forecast must not crash."""
+        source = (Path(__file__).with_name("winter.py")).read_text(encoding="utf-8")
+        self.assertIn("weather = weather or {}", source)   # the scene starts with no forecast at all
+        self.assertNotIn(".split()[-1]", source)          # the line that crashed the app once
+        for name in ("scene_day.jpg", "scene_evening.jpg", "scene_night.jpg"):
+            self.assertIn(name, source)
         # And the same line, copied as it is, works for every shape of the answer.
         import re
         namespace = {}
@@ -181,15 +185,18 @@ class NinetiesTest(unittest.TestCase):
         self.assertIn("[color=93A3BF]", markup)     # строка состояния — холодная подпись
         self.assertNotIn("5 000 ₽", markup)
         # Buttons go two in a row, and a screen with one button keeps it wide.
-        self.assertEqual([len(row) for row in pretty.rows_for([1, 2, 3, 4, 5])], [2, 2, 1])
+        self.assertEqual([len(row) for row in pretty.rows_for([1, 2, 3, 4, 5])], [3, 2])
         self.assertEqual(pretty.rows_for(["Меню"]), [["Меню"]])
+        # Время и число для верхней панели берутся из строки состояния.
+        self.assertEqual(pretty.moment("Вечер · 20:15 · 23.12"), {"time": "20:15", "day": "23"})
+        self.assertEqual(pretty.moment(""), {"time": "", "day": ""})
         # Nothing of the engine text can break the markup.
         self.assertIn("&bl;", pretty.format_answer("Встреча [id1|Петя] в 18:00"))
 
     def test_graphics_instructions_have_no_xy(self):
         """An Ellipse or a Rectangle has .pos, not .x/.y: the emulator crashed on that once."""
-        names = ("orb", "glow", "band", "band_edge", "edge", "mask", "frame", "shadow", "fill")
-        for path in ("sky.py", "main.py"):
+        names = ("glow", "low", "high", "mask", "frame", "shadow", "fill", "track", "band")
+        for path in ("winter.py", "main.py"):
             source = (Path(__file__).with_name(path)).read_text(encoding="utf-8")
             for name in names:
                 self.assertNotIn(f"self.{name}.x", source, f"{path}: self.{name}.x")
@@ -211,10 +218,9 @@ class NinetiesTest(unittest.TestCase):
         for name in ("paper", "paper_dark", "stamp", "ink", "rust", "gold", "teal"):
             self.assertRegex(table[name], r"^#[0-9A-F]{6}$")
 
-    def test_the_header_exists_before_the_system_bars_are_measured(self):
-        """The sky lives above the status bar, so it must be built before it is resized."""
+    def test_the_screen_is_built_before_the_system_bars_are_measured(self):
+        """Панели создаются до замера строки состояния, иначе верх уезжает под неё."""
         source = (Path(__file__).with_name("main.py")).read_text(encoding="utf-8")
         build = source.split("def build(self)", 1)[1]
-        self.assertLess(build.index("self.sky = Sky()"), build.index("self.fit_system_bars()"))
-        # And the panel is asked where to put the pieces, so it is never clipped on a phone.
-        self.assertIn('getattr(self, "sky", None)', source)
+        self.assertLess(build.index("self.top = TopBar()"), build.index("self.fit_system_bars()"))
+        self.assertLess(build.index("self.stats = PlayerCard()"), build.index("self.fit_system_bars()"))

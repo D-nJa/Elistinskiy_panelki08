@@ -7,6 +7,7 @@ from kivy.config import Config
 # Nothing here needs more: fewer frames mean less battery and a cooler phone.
 Config.set("graphics", "maxfps", "45")
 
+from kivy.animation import Animation
 from kivy.app import App
 from kivy.clock import Clock
 from kivy.core.window import Window
@@ -25,8 +26,8 @@ from kivy.uix.textinput import TextInput
 from kivy.utils import get_color_from_hex, platform
 
 from offline_engine import OfflineGame
-from pretty import chips, format_answer, rows_for
-from sky import Sky
+from pretty import chips, format_answer, moment, rows_for
+from kivy.properties import NumericProperty
 from winter import WinterScene
 
 from symbols import decorate, markup
@@ -119,7 +120,7 @@ class PanelButton(Rounded, Button):
         plain = re.sub(r"\[[^\]]*\]", "", text or "")
         if "\n" in plain:
             return
-        instance.font_size = sp(11) if len(plain) > 15 else sp(13)
+        instance.font_size = sp(9.5) if len(plain) > 11 else sp(11)
 
     def paint_state(self, *_):
         pressed = self.state == "down"
@@ -156,46 +157,177 @@ def tile(label):
     """Плитка меню: значок сверху, подпись снизу — как в современном интерфейсе."""
     found = ICON_AND_WORD.match(label)
     if found and not found.group(1)[0].isalnum():
-        return (f"[size=20sp]{markup(found.group(1))}[/size]\n"
-                f"[size=12sp][b]{markup(found.group(2))}[/b][/size]")
-    return f"[size=13sp][b]{markup(label)}[/b][/size]"
+        return (f"[size=18sp]{markup(found.group(1))}[/size]\n"
+                f"[size=10.5sp][b]{markup(found.group(2))}[/b][/size]")
+    return f"[size=11sp][b]{markup(label)}[/b][/size]"
 
 
-CHIP_COLOURS = {"money": "#F5C45A", "health": "#F2717A", "energy": "#7FD1C1", "weather": "#93A3BF"}
+PERCENT_VALUE = re.compile(r"(\d{1,3})\s?%")
+FRACTION = re.compile(r"(\d+)\s*/\s*(\d+)")
 
 
-class Chip(Rounded, Label):
-    """Одна плашка состояния: деньги, здоровье, энергия, погода."""
-
-    radius = 17
-
-    def __init__(self, text, kind="weather", **kwargs):
-        super().__init__(text=markup(text), markup=True, font_size=sp(13), bold=True,
-                         size_hint=(None, None), height=dp(32), halign="center", valign="middle",
-                         padding=(dp(11), 0),
-                         color=get_color_from_hex(CHIP_COLOURS.get(kind, "#93A3BF")), **kwargs)
-        self.build_panel(colour("chip"), colour("line"))
-        self.bind(texture_size=self.fit_text)
-
-    def fit_text(self, *_):
-        """Плашка по длине надписи, а не во всю ширину: их видно как показатели."""
-        width = max(dp(46), self.texture_size[0])
-        if abs(width - self.width) > 0.5:
-            self.width = width
+def share(text):
+    """«100%» или «80/100» → доля от нуля до единицы."""
+    found = FRACTION.search(text or "")
+    if found:
+        whole, total = int(found.group(1)), int(found.group(2)) or 1
+        return max(0.0, min(1.0, whole / total))
+    found = PERCENT_VALUE.search(text or "")
+    return max(0.0, min(1.0, int(found.group(1)) / 100)) if found else 0.0
 
 
-class ChipRow(BoxLayout):
-    """Панель состояния над ответом: плашки по длине надписи, пустая — не занимает места."""
+class Bar(Widget):
+    """Полоска состояния: заполнение едет плавно, как в живой игре."""
+
+    value = NumericProperty(0.0)
+
+    def __init__(self, tint="gold", **kwargs):
+        super().__init__(size_hint_y=None, height=dp(6), **kwargs)
+        with self.canvas:
+            self.track_colour = Color(*colour("paper_press"))
+            self.track = RoundedRectangle(radius=[dp(4)])
+            self.fill_colour = Color(*colour(tint))
+            self.fill = RoundedRectangle(radius=[dp(4)])
+        self.bind(pos=self.paint, size=self.paint, value=self.paint)
+        self.paint()
+
+    def paint(self, *_):
+        self.track.pos, self.track.size = self.pos, self.size
+        self.fill.pos = self.pos
+        self.fill.size = (max(dp(6), self.width * self.value), self.height)
+
+    def show(self, text):
+        Animation(value=share(text), d=0.6, t="out_quad").start(self)
+
+
+class StatLine(BoxLayout):
+    """Подпись, значение и полоска: «Здоровье · 80%»."""
+
+    def __init__(self, title, tint, **kwargs):
+        super().__init__(orientation="vertical", spacing=dp(2), **kwargs)
+        head = BoxLayout(size_hint_y=None, height=dp(14), spacing=dp(6))
+        self.caption = Label(text=title, markup=True, font_size=sp(10.5), halign="left",
+                             valign="middle", color=colour("ink_soft"))
+        self.value = Label(text="", markup=True, font_size=sp(11), bold=True, halign="right",
+                           valign="middle", color=colour(tint))
+        for label in (self.caption, self.value):
+            label.bind(size=lambda inst, val: setattr(inst, "text_size", val))
+        head.add_widget(self.caption)
+        head.add_widget(self.value)
+        self.add_widget(head)
+        self.bar = Bar(tint)
+        self.add_widget(self.bar)
+
+    def show(self, text):
+        self.value.text = markup(text)
+        self.bar.show(text)
+
+
+class Avatar(Rounded, Label):
+    """Круглая аватарка с золотым ободком."""
+
+    radius = 22
 
     def __init__(self, **kwargs):
-        super().__init__(orientation="horizontal", spacing=dp(7), size_hint_y=None, height=0,
-                         padding=(0, 0), **kwargs)
+        super().__init__(text=markup("👤"), markup=True, font_size=sp(17), color=colour("gold"),
+                         halign="center", valign="middle", **kwargs)
+        self.build_panel(colour("paper_press"), colour("gold"))
+
+
+class PlayerCard(Rounded, BoxLayout):
+    """Карточка игрока: аватарка, здоровье и энергия."""
+
+    radius = 18
+
+    def __init__(self, **kwargs):
+        super().__init__(orientation="horizontal", size_hint_y=None, height=dp(64),
+                         padding=(dp(10), dp(7)), spacing=dp(12), **kwargs)
+        self.build_panel(colour("paper"), colour("line"))
+        self.avatar = Avatar(size_hint=(None, None), size=(dp(44), dp(44)))
+        self.avatar.bind(size=lambda inst, val: setattr(inst, "radius", val[0] / 2))
+        right = BoxLayout(orientation="vertical", spacing=dp(5))
+        self.health = StatLine("Здоровье", "rust")
+        self.energy = StatLine("Энергия", "gold")
+        right.add_widget(self.health)
+        right.add_widget(self.energy)
+        self.add_widget(self.avatar)
+        self.add_widget(right)
 
     def show(self, values):
-        self.clear_widgets()
-        for text, kind in values[:3]:
-            self.add_widget(Chip(text, kind))
-        self.height = dp(32) if values else 0
+        for text, kind in values:
+            if kind == "health":
+                self.health.show(text)
+            elif kind == "energy":
+                self.energy.show(text)
+
+
+class TopBar(BoxLayout):
+    """Верхняя панель: день, время и деньги — как в живой игре."""
+
+    def __init__(self, **kwargs):
+        super().__init__(orientation="horizontal", size_hint_y=None, height=dp(46),
+                         spacing=dp(10), **kwargs)
+        self.day = PanelLabel(text="—", fill="stamp", ink="deep", size=(dp(44), dp(44)),
+                              font_size=sp(19))
+        self.info = BoxLayout(orientation="vertical", spacing=0)
+        self.period = Label(text="", markup=True, font_size=sp(10), bold=True, halign="left",
+                            valign="bottom", color=colour("gold"))
+        self.clock = Label(text="", markup=True, font_size=sp(13), bold=True, halign="left",
+                           valign="top", color=colour("ink"))
+        for label in (self.period, self.clock):
+            label.bind(size=lambda inst, val: setattr(inst, "text_size", val))
+        self.info.add_widget(self.period)
+        self.info.add_widget(self.clock)
+        self.money = Label(text="", markup=True, font_size=sp(15), bold=True, halign="right",
+                           valign="middle", color=colour("gold"))
+        self.money.bind(size=lambda inst, val: setattr(inst, "text_size", val))
+        self.gear = PanelButton(text=markup("⚙"), primary=False, size_hint=(None, 1),
+                                width=dp(44), font_size=sp(17))
+        self.add_widget(self.day)
+        self.add_widget(self.info)
+        self.add_widget(self.money)
+        self.add_widget(self.gear)
+
+    def show(self, values, weather, clock):
+        for text, kind in values:
+            if kind == "money":
+                self.money.text = markup(text)
+        name = (weather.get("name") or "").upper()
+        self.period.text = markup(name)
+        self.clock.text = markup(clock.get("time") or "")
+        self.day.text = markup(clock.get("day") or "—")
+
+
+class PanelLabel(Rounded, Label):
+    """Квадратная золотая плашка с числом дня."""
+
+    radius = 12
+
+    def __init__(self, fill="stamp", ink="deep", **kwargs):
+        kwargs.setdefault("size_hint", (None, None))
+        super().__init__(markup=True, bold=True, halign="center", valign="middle",
+                         color=colour(ink), **kwargs)
+        self.build_panel(colour(fill), colour(fill), width=1)
+
+
+class Hero(BoxLayout):
+    """Заголовок сцены поверх зимней Элисты."""
+
+    def __init__(self, **kwargs):
+        super().__init__(orientation="vertical", size_hint_y=None, height=dp(64), **kwargs)
+        self.weather = Label(text="", markup=True, font_size=sp(10.5), bold=True, halign="left",
+                             valign="middle", color=colour("gold"), size_hint_y=None, height=dp(16))
+        self.title = Label(text="ЭЛИСТА", markup=True, font_size=sp(30), bold=True, halign="left",
+                           valign="bottom", color=colour("ink"))
+        for label in (self.weather, self.title):
+            label.bind(size=lambda inst, val: setattr(inst, "text_size", val))
+        self.add_widget(self.weather)
+        self.add_widget(self.title)
+
+    def show(self, weather):
+        name = (weather.get("name") or "").upper()
+        sky = (weather.get("sky") or "").upper()
+        self.weather.text = markup(f"{name} · {sky}".strip(" ·"))
 
 
 class PictureFrame(StencilView):
@@ -254,11 +386,18 @@ class PanelkiApp(App):
         self.scene = WinterScene(size_hint=(1, 1))
         self.stage = FloatLayout()
         self.stage.add_widget(self.scene)
-        self.layout = root = BoxLayout(orientation="vertical", spacing=dp(9))
+        self.layout = root = BoxLayout(orientation="vertical", spacing=dp(8))
         self.stage.add_widget(root)
-        # The signboard of the game hangs at the very top, under the status bar.
-        self.sky = Sky()
-        root.add_widget(self.sky)
+        # Верхняя панель: день, время, деньги и шестерёнка настроек.
+        self.top = TopBar()
+        root.add_widget(self.top)
+        # Заголовок сцены висит прямо над зимней Элистой.
+        self.hero = Hero()
+        root.add_widget(self.hero)
+        # Карточка игрока: аватарка, здоровье, энергия.
+        self.stats = PlayerCard()
+        root.add_widget(self.stats)
+        self.top.gear.bind(on_release=self.open_settings)
         self.fit_system_bars()
         Window.bind(size=self.fit_system_bars, on_keyboard=self.on_key)
         Window.bind(on_resize=self.on_resize)
@@ -274,12 +413,11 @@ class PanelkiApp(App):
         self.answer.bind(texture_size=lambda inst, val: setattr(inst, "height", val[1] + dp(26)))
         # A picture of the screen (if pictures/ has one) and the card of the player's car
         # are shown above the text and scroll away with it.
-        self.status = ChipRow()
         self.picture = PictureFrame()
         self.card = CarCard()
         self.answer_box = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(10))
         self.answer_box.bind(minimum_height=self.answer_box.setter("height"))
-        for widget in (self.status, self.picture, self.card, self.answer):
+        for widget in (self.picture, self.card, self.answer):
             self.answer_box.add_widget(widget)
         self.answer_scroll.add_widget(self.answer_box)
         root.add_widget(self.answer_scroll)
@@ -291,7 +429,7 @@ class PanelkiApp(App):
         self.buttons_scroll.add_widget(self.buttons_box)
         root.add_widget(self.buttons_scroll)
 
-        bottom = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(9))
+        bottom = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(9))
         self.entry = PanelInput(hint_text="КОМАНДА", multiline=False)
         self.entry.bind(on_text_validate=lambda *_: self.send_typed())
         send_btn = PanelButton(text=markup("→"), primary=True, size_hint_x=None, width=dp(56), font_size=sp(20))
@@ -312,11 +450,8 @@ class PanelkiApp(App):
             # On older versions the app is shorter than the window and never gets under the bars.
             if insets and Window.height >= decor.getHeight():
                 top, bottom = insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetBottom()
-        # The sky is drawn behind the status bar, the rest of the screen keeps clear of it.
-        sky = getattr(self, "sky", None)
-        if sky is not None:
-            sky.height = dp(60) + top
-        self.layout.padding = (dp(10), 0, dp(10), dp(10) + bottom)
+        # Сцена уходит под строку состояния, панели начинаются ниже неё.
+        self.layout.padding = (dp(10), top + dp(6), dp(10), dp(8) + bottom)
 
     def on_key(self, window, key, *_):
         """Android's Back button: the previous screen, and from the main menu out of the game."""
@@ -329,30 +464,44 @@ class PanelkiApp(App):
         return False
 
     def render(self, result):
-        values, rest = chips(result.get("text", ""))
-        self.status.show(values)
+        text = result.get("text", "")
+        weather = result.get("weather") or {}
+        values, rest = chips(text)
+        self.top.show(values, weather, moment(text))
+        self.hero.show(weather)
+        self.stats.show(values)
+        self.scene.set_weather(weather)
         self.answer.text = decorate(format_answer(rest))
-        self.sky.set_weather(result.get("weather") or {})
-        self.scene.set_weather(result.get("weather") or {})
         self.show_picture(result.get("picture"))
         self.card.show(result.get("car"))
         self.items = [item for row in result.get("buttons", []) for item in row]
         self.buttons_box.clear_widgets()
-        for row in rows_for(self.items):
-            row_box = GridLayout(cols=max(1, len(row)), spacing=dp(7), size_hint_y=None, height=dp(54))
+        for row in rows_for(self.items, 3):
+            row_box = GridLayout(cols=max(1, len(row)), spacing=dp(7), size_hint_y=None, height=dp(56))
             for item in row:
-                btn = PanelButton(text=tile(item["label"].upper()))
+                btn = PanelButton(text=tile(item["label"].upper()), font_size=sp(11))
                 btn.bind(on_release=lambda instance, data=item: self.send_button(data))
                 row_box.add_widget(btn)
             self.buttons_box.add_widget(row_box)
         self.answer_scroll.scroll_y = 1
         self.buttons_scroll.scroll_y = 1
+        # Экран оживает: карточка ответа проявляется, а не появляется рывком.
+        self.answer.opacity = 0
+        self.answer_scroll.opacity = 0
+        Animation(opacity=1, d=0.22).start(self.answer_scroll)
         Clock.schedule_once(self.fit_scrolls, 0)
+
+    def open_settings(self, *_):
+        """Шестерёнка в верхней панели открывает настройки, если они есть на экране."""
+        for item in getattr(self, "items", []):
+            if "настройк" in item["label"].lower():
+                self.send_button(item)
+                return
 
     def fit_scrolls(self, *_):
         """The buttons take the height they need, the answer takes the rest of the screen."""
         needed = self.buttons_box.minimum_height + dp(6)
-        limit = max(dp(120), Window.height * 0.42)
+        limit = max(dp(110), Window.height * 0.36)
         self.buttons_scroll.height = min(needed, limit)
 
     def on_resize(self, *_):

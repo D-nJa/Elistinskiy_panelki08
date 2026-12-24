@@ -65,8 +65,20 @@ def format_answer(text):
     return "\n".join(out)
 
 
-def rows_for(items, per_row=2):
-    """Кнопки по две в ряд: так они читаются и по ним легко попадать пальцем."""
+TIME = re.compile(r"\b(\d{1,2}:\d{2})\b")
+DATE = re.compile(r"\b(\d{1,2})\.(\d{2})\b")
+
+
+def moment(text):
+    """Время и число из строки состояния: «Вечер · 20:15 · 23.12» → 20:15 и 23."""
+    found_time = TIME.search(text or "")
+    found_date = DATE.search(text or "")
+    return {"time": found_time.group(1) if found_time else "",
+            "day": found_date.group(1) if found_date else ""}
+
+
+def rows_for(items, per_row=3):
+    """Кнопки по три в ряд: так помещается больше, и по ним легко попадать пальцем."""
     if len(items) <= 2:
         return [[item] for item in items]
     return [items[index:index + per_row] for index in range(0, len(items), per_row)]

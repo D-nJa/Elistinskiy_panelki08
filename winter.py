@@ -1,192 +1,179 @@
-"""Живой фон игры: зимняя Элиста под снегом.
+"""Живая сцена игры: зимняя Элиста, снег, дождь и свет в окнах.
 
-Степь медленно плывёт (эффект Кена Бёрнса), на горизонте стоит далёкий город —
-панельки, хурул с золотым ободом, фонари, — по погоде из движка идёт снег или
-метель, а низкое солнце греет тёплым ореолом. Всё это один холст и один такт
-на сорок кадров: десятки инструкций вместо текстур и виджетов, чтобы фон не
-съедал батарею.
+Фон — нарисованная Элиста: панельки в снегу, хурул на холме, фонари. Сцена
+меняется по времени суток (день, вечер, ночь) плавным переходом, а поверх идёт
+погода из движка: снег, метель, дождь, туман. Сверху и снизу кадр затемнён,
+чтобы панели интерфейса читались на любом фоне.
+
+Всё это один холст и один такт на сорок кадров: десятки инструкций вместо
+текстур на кадр и виджетов, чтобы сцена не съедала батарею.
 """
 import math
 import random
 from pathlib import Path
 
+from kivy.animation import Animation
 from kivy.clock import Clock
 from kivy.core.image import Image as CoreImage
 from kivy.graphics import Color, Ellipse, InstructionGroup, Line, Rectangle
 from kivy.metrics import dp
 from kivy.uix.widget import Widget
 
-from sky import effect
+SCENES = {"morning": "scene_day.jpg", "day": "scene_day.jpg",
+          "evening": "scene_evening.jpg", "night": "scene_night.jpg"}
+FOLDER = Path(__file__).with_name("pictures")
+FALLBACK = FOLDER / "elista_winter.jpg"
+WARM = (1.0, 0.78, 0.42)     # свет фонарей и окон
+SNOW = {"snow": 66, "storm": 96, "rain": 0, "fog": 20, "clouds": 30,
+        "wind": 44, "clear": 28, "heat": 0}
+RAIN = {"rain": 96, "storm": 140}
+WIND = {"storm": 190, "wind": 80, "snow": 46, "fog": 10, "clouds": 20,
+        "clear": 8, "rain": 60, "heat": 0}
 
-PICTURE = Path(__file__).with_name("pictures") / "elista_winter.jpg"
-# Тушь поверх фотографии: к ночи гуще, чтобы карточки читались на любом фоне.
-VEIL = {"morning": 0.34, "day": 0.30, "evening": 0.42, "night": 0.54}
-GOLD = (0.99, 0.80, 0.42)
-LAMP = (1.0, 0.86, 0.56)
-INK = (0.06, 0.06, 0.07)
-# Сколько снега и какой ветер: погода та же, что называет движок.
-SNOW = {"snow": 66, "storm": 104, "rain": 0, "fog": 22, "clouds": 32,
-        "wind": 44, "clear": 30, "heat": 0}
-WIND = {"storm": 150, "wind": 70, "snow": 44, "fog": 10, "clouds": 20,
-        "clear": 8, "rain": 0, "heat": 0}
+
+def effect(sky):
+    """What the weather of the game looks like: '🌧 Дождь · +12°C' → 'rain'."""
+    if "Метель" in sky or "Снег" in sky or "Мороз" in sky:
+        return "snow"
+    if "Гроза" in sky:
+        return "storm"
+    if "Дождь" in sky or "Морось" in sky:
+        return "rain"
+    if "Ветер" in sky:
+        return "wind"
+    if "Жара" in sky:
+        return "heat"
+    if "Туман" in sky:
+        return "fog"
+    if "Облачно" in sky:
+        return "clouds"
+    return "clear"
 
 
 class WinterScene(Widget):
-    """Фон: степь, далёкий город, снег и свет низкого солнца."""
+    """Сцена: нарисованная Элиста, погода поверх, свет и затемнение по краям."""
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.period, self.weather = "evening", "clear"
+        self.period, self.weather = "night", "clear"
+        self.scene_name = None
+        self.textures = {}
+        self.movers, self.shade = [], []
         self.rng = random.Random(11)
         self.t = 0.0
-        self.frame = 0
         self.base = (1.0, 1.0)
-        self.flakes, self.windows, self.lamps = [], [], []
-        self.texture = self._load()
-        self.town = InstructionGroup()
-        self.snow = InstructionGroup()
+        self.precip = InstructionGroup()
         with self.canvas:
-            self.photo = Rectangle(texture=self.texture)
-            self.veil_colour = Color(0.03, 0.06, 0.13, VEIL["evening"])
-            self.veil = Rectangle()
-            self.glow_colour = Color(*(GOLD + (0.0,)))
+            self.low_colour = Color(1, 1, 1, 1)
+            self.low = Rectangle()
+            self.high_colour = Color(1, 1, 1, 0)
+            self.high = Rectangle()
+            # Затемнение сверху и снизу: четыре полосы вместо градиента, это дёшево.
+            for step in range(8):
+                alpha = (0.36, 0.26, 0.16, 0.08)[step] if step < 4 else (0.34, 0.22, 0.12, 0.05)[step - 4]
+                self.shade.append((Color(0.02, 0.04, 0.09, alpha), Rectangle()))
+            # Тёплое свечение фонарей внизу кадра.
+            self.glow_colour = Color(*(WARM + (0.0,)))
             self.glow = Ellipse(size=(0, 0))
-            self.sun_colour = Color(1, 0.87, 0.64, 0.0)
-            self.sun = Ellipse(size=(0, 0))
-            self.canvas.add(self.town)
-            # Позёмка идёт поверх города: он стоит в морозной дымке, а не на сцене.
-            self.fog_colour = Color(0.88, 0.92, 0.97, 0.06)
-            self.fog = [Ellipse(size=(0, 0)) for _ in range(3)]
-            self.canvas.add(self.snow)
+            self.mist_colour = Color(0.86, 0.91, 0.98, 0.05)
+            self.mist = [Ellipse(size=(0, 0)) for _ in range(2)]
+            self.canvas.add(self.precip)
         self.bind(pos=self.place, size=self.layout)
         self.set_weather({})
         Clock.schedule_interval(self.tick, 1 / 40)
 
-    def _load(self):
-        try:
-            return CoreImage(str(PICTURE)).texture
-        except Exception:
-            return None
+    # --- картинки ---------------------------------------------------------
+    def texture(self, name):
+        if name not in self.textures:
+            path = FOLDER / name
+            if not path.exists():
+                path = FALLBACK
+            try:
+                self.textures[name] = CoreImage(str(path)).texture
+            except Exception:
+                self.textures[name] = None
+        return self.textures[name]
+
+    def select_scene(self):
+        """Смена времени суток — с плавным переходом, а не рывком."""
+        name = SCENES[self.period]
+        if name == self.scene_name:
+            return
+        self.scene_name = name
+        texture = self.texture(name)
+        if texture is None:
+            return
+        if self.low.texture is None:
+            self.low.texture = texture
+            self.low_colour.a = 1
+            self.high_colour.a = 0
+            return
+        self.high.texture = texture
+        self.high_colour.a = 0
+        Animation(a=1, d=0.9, t="in_out_quad").bind(on_complete=self.swap).start(self.high_colour)
+
+    def swap(self, *_):
+        self.low.texture = self.high.texture
+        self.high_colour.a = 0
 
     # --- погода -----------------------------------------------------------
     def set_weather(self, weather):
         weather = weather or {}
         period = weather.get("period") or "night"
-        self.period = period if period in VEIL else "night"
+        self.period = period if period in SCENES else "night"
         self.weather = effect(weather.get("sky") or "")
-        self.veil_colour.rgba = (0.03, 0.06, 0.13, VEIL[self.period])
-        self.build_flakes()
+        self.select_scene()
+        self.build_precipitation()
         self.place()
 
-    # --- раскладка --------------------------------------------------------
-    def layout(self, *_):
-        width, height = self.width, self.height
-        texture = self.texture
-        if not (width and height and texture and texture.size[0] and texture.size[1]):
-            return
-        iw, ih = texture.size
-        # Фотография накрывает экран с запасом: этот запас и уходит в дрейф.
-        k = max(width / iw, height / ih) * 1.12
-        self.base = (iw * k, ih * k)
-        self.build_town()
-        self.build_fog()
-        self.place()
-
-    def horizon(self):
-        """Линия горизонта фотографии: по ней ставится город."""
-        return self.y + self.height * 0.565
-
-    def build_town(self):
-        """Далёкая Элиста: панельки, хурул, фонари — мягкий силуэт, а не декорация."""
-        self.town.clear()
-        self.windows, self.lamps = [], []
-        width, height = self.width, self.height
-        if not (width and height):
-            return
-        rng = random.Random(9)
-        horizon = self.horizon()
-        # Хурул: тёмный силуэт с золотым ободом.
-        dome_x, dome_w, dome_body = self.x + width * 0.27, width * 0.055, dp(24)
-        self.town.add(Color(*(INK + (0.62,))))
-        self.town.add(Ellipse(pos=(dome_x - dome_w / 2, horizon + dome_body - dome_w / 2),
-                              size=(dome_w, dome_w)))
-        self.town.add(Color(0.78, 0.61, 0.24, 0.55))
-        self.town.add(Line(width=dp(1.2), ellipse=(dome_x - dome_w / 2,
-                                                   horizon + dome_body - dome_w / 2,
-                                                   dome_w, dome_w)))
-        self.town.add(Color(*(INK + (0.62,))))
-        self.town.add(Rectangle(pos=(dome_x - dome_w / 2, horizon), size=(dome_w, dome_body)))
-        # Панельки: узкие высокие коробки с редкими тёплыми окнами.
-        x = self.x - dp(20)
-        while x < self.x + width + dp(20):
-            block = rng.uniform(0.040, 0.085) * width
-            tall = rng.uniform(0.022, 0.048) * height
-            base = horizon + rng.uniform(0, dp(3))
-            self.town.add(Color(*(INK + (0.58,))))
-            self.town.add(Rectangle(pos=(x, base - tall), size=(block, tall)))
-            self.town.add(Color(0.80, 0.84, 0.89, 0.20))   # снег на крыше
-            self.town.add(Rectangle(pos=(x - dp(1), base - tall - dp(2)),
-                                    size=(block + dp(2), dp(2))))
-            cols = max(2, int(block / dp(20)))
-            rows = max(1, int(tall / dp(24)))
-            for col in range(cols):
-                for row in range(rows):
-                    if rng.random() < 0.55:
-                        continue
-                    wx = x + (col + 0.5) * block / cols - dp(1.3)
-                    wy = base - tall + (row + 0.3) * tall / rows - dp(1.8)
-                    colour = Color(*(LAMP + (0.0,)))
-                    self.town.add(colour)
-                    self.town.add(Rectangle(pos=(wx, wy), size=(dp(2.6), dp(3.6))))
-                    self.windows.append({"colour": colour,
-                                         "phase": rng.uniform(0, 6.3),
-                                         "speed": rng.uniform(0.2, 1.1)})
-            x += block + rng.uniform(0.006, 0.026) * width
-        # Фонари вдоль дороги: три тёплые точки в морозной дымке.
-        for step in range(3):
-            lamp_x = self.x + width * (0.16 + 0.34 * step)
-            self.town.add(Color(0.07, 0.07, 0.08, 0.75))
-            self.town.add(Line(points=[lamp_x, horizon, lamp_x, horizon - dp(38)], width=dp(1.4)))
-            colour = Color(*(LAMP + (0.0,)))
-            self.town.add(colour)
-            self.town.add(Ellipse(pos=(lamp_x - dp(3.5), horizon - dp(44)), size=(dp(7), dp(7))))
-            self.lamps.append({"colour": colour, "phase": step * 1.7})
-
-    def build_fog(self):
-        """Полосы позёмки у горизонта: город должен тонуть в дымке."""
-        width, height = self.width, self.height
-        for index, ellipse in enumerate(self.fog):
-            ellipse.size = (width * 1.15, dp(34) + dp(12) * index)
-            ellipse.pos = (self.x - width * 0.25, self.horizon() - dp(24) + dp(6) * index)
-        self.fog_colour.a = 0.075 if self.weather in ("fog", "snow", "storm", "clouds") else 0.045
-
-    def build_flakes(self):
-        self.snow.clear()
-        self.flakes = []
+    def build_precipitation(self):
+        self.precip.clear()
+        self.movers = []
         width, height = max(self.width, dp(320)), max(self.height, dp(480))
-        # Дальний снег: мелкий и частый.
-        for _ in range(SNOW.get(self.weather, 30)):
-            self._flake(width, height, dp(self.rng.uniform(1.3, 3.2)),
-                        self.rng.uniform(0.26, 0.75), self.rng.uniform(10, 46),
-                        self.rng.uniform(5, 18))
-        # Ближние хлопья: крупные и мягкие, они и дают глубину кадру.
+        if self.weather in RAIN:
+            # Дождь: косые штрихи, летят быстро и вбок.
+            for _ in range(RAIN[self.weather]):
+                colour = Color(0.76, 0.86, 0.97, self.rng.uniform(0.16, 0.40))
+                streak = Line(width=dp(self.rng.uniform(0.8, 1.6)))
+                self.precip.add(colour)
+                self.precip.add(streak)
+                self.movers.append({"kind": "rain", "instr": streak,
+                                    "x": self.rng.uniform(0, width), "y": self.rng.uniform(0, height),
+                                    "vy": -dp(self.rng.uniform(700, 1100)),
+                                    "vx": -dp(self.rng.uniform(90, 220)),
+                                    "length": dp(self.rng.uniform(9, 18))})
+            return
+        # Снег в два плана: мелкий дальний и крупные мягкие хлопья впереди.
+        for _ in range(SNOW.get(self.weather, 28)):
+            self._flake(width, height, dp(self.rng.uniform(1.3, 3.0)),
+                        self.rng.uniform(0.24, 0.72), self.rng.uniform(12, 48), self.rng.uniform(5, 18))
         for _ in range(14):
             self._flake(width, height, dp(self.rng.uniform(5, 10)),
-                        self.rng.uniform(0.10, 0.22), self.rng.uniform(40, 80),
-                        self.rng.uniform(16, 34))
+                        self.rng.uniform(0.09, 0.20), self.rng.uniform(42, 86), self.rng.uniform(16, 34))
 
     def _flake(self, width, height, size, alpha, speed, sway):
         colour = Color(1, 1, 1, alpha)
         flake = Ellipse(size=(size, size))
-        self.snow.add(colour)
-        self.snow.add(flake)
-        self.flakes.append({"instr": flake, "x": self.rng.uniform(0, width),
-                            "y": self.rng.uniform(0, height), "size": size,
+        self.precip.add(colour)
+        self.precip.add(flake)
+        self.movers.append({"kind": "snow", "instr": flake,
+                            "x": self.rng.uniform(0, width), "y": self.rng.uniform(0, height),
                             "vy": -dp(speed), "phase": self.rng.uniform(0, 6.3),
                             "sway": dp(sway)})
 
+    # --- раскладка --------------------------------------------------------
+    def layout(self, *_):
+        width, height = self.width, self.height
+        texture = self.low.texture
+        if not (width and height and texture and texture.size[0] and texture.size[1]):
+            return
+        iw, ih = texture.size
+        # Картинка накрывает экран с запасом: этот запас и уходит в дрейф.
+        k = max(width / iw, height / ih) * 1.08
+        self.base = (iw * k, ih * k)
+        self.place()
+
     def place(self, *_):
-        """Поставить всё на место без ожидания кадра: при старте и повороте экрана."""
         self.tick(0)
 
     # --- кадр -------------------------------------------------------------
@@ -195,53 +182,54 @@ class WinterScene(Widget):
         if not (width and height):
             return
         self.t += dt
-        self.frame += 1
-        # Степь плывёт: медленно, на пару пальцев, но экран перестаёт быть картинкой.
         bw, bh = self.base
-        drift_x = math.sin(self.t / 15.0) * dp(10)
-        drift_y = math.cos(self.t / 19.0) * dp(7)
+        # Сцена дышит: медленный дрейф на пару пальцев, как от руки оператора.
+        drift_x = math.sin(self.t / 19.0) * dp(9)
+        drift_y = math.cos(self.t / 23.0) * dp(6)
         px = self.x + (width - bw) / 2 + drift_x
         py = self.y + (height - bh) / 2 + drift_y
-        self.photo.pos = (px, py)
-        self.photo.size = (bw, bh)
-        self.veil.pos = self.pos
-        self.veil.size = self.size
-        # Низкое солнце: ореол дышит, как в морозном воздухе.
-        pulse = 0.5 + 0.5 * math.sin(self.t / 3.7)
-        night = self.period == "night"
-        sun_x = px + bw * 0.5
-        sun_y = py + bh * 0.60
-        reach = dp(190)
-        self.glow.size = (reach, reach)
-        self.glow.pos = (sun_x - reach / 2, sun_y - reach / 2)
-        self.glow_colour.a = (0.03 + 0.04 * pulse) * (0.4 if night else 1.0)
-        sun = dp(30) + dp(4) * pulse
-        self.sun.size = (sun, sun)
-        self.sun.pos = (sun_x - sun / 2, sun_y - sun / 2)
-        self.sun_colour.a = (0.06 + 0.05 * pulse) * (0.4 if night else 1.0)
-        # Позёмка ползёт вдоль горизонта.
-        for index, ellipse in enumerate(self.fog):
-            shift = math.sin(self.t / (11.0 + 3 * index) + index) * width * 0.10
-            ellipse.pos = (self.x - width * 0.25 + shift,
-                           self.horizon() - dp(24) + dp(6) * index)
-        # Окна и фонари живут, но дёшево — раз в три кадра.
-        if not self.frame % 3:
-            for window in self.windows:
-                window["colour"].a = 0.16 + 0.46 * (0.5 + 0.5 * math.sin(
-                    self.t * window["speed"] + window["phase"]))
-            for lamp in self.lamps:
-                lamp["colour"].a = 0.55 + 0.30 * (0.5 + 0.5 * math.sin(
-                    self.t * 0.7 + lamp["phase"]))
-        # Снег по погоде.
+        for rect in (self.low, self.high):
+            rect.pos = (px, py)
+            rect.size = (bw, bh)
+        # Затемнение краёв.
+        band = height * 0.075
+        for index, (_, rect) in enumerate(self.shade):
+            if index < 4:
+                rect.pos = (self.x, self.y + height - band * (4 - index))
+            else:
+                rect.pos = (self.x, self.y + band * (index - 4))
+            rect.size = (width, band)
+        # Свет фонарей: тёплое пятно внизу, дышит.
+        pulse = 0.5 + 0.5 * math.sin(self.t / 4.3)
+        reach = width * 0.9
+        self.glow.size = (reach, reach * 0.55)
+        self.glow.pos = (self.x + width * 0.12 - reach * 0.15, self.y + height * 0.10)
+        self.glow_colour.a = (0.05 + 0.05 * pulse) * (1.4 if self.period == "night" else 0.7)
+        # Позёмка у земли.
+        for index, ellipse in enumerate(self.mist):
+            shift = math.sin(self.t / (13.0 + 4 * index) + index) * width * 0.16
+            ellipse.size = (width * 1.2, dp(30) + dp(14) * index)
+            ellipse.pos = (self.x - width * 0.2 + shift,
+                           self.y + height * (0.16 + 0.09 * index))
+        self.mist_colour.a = 0.06 if self.weather in ("fog", "snow", "storm", "clouds", "rain") else 0.035
+        # Осадки.
         wind = WIND.get(self.weather, 10)
-        for flake in self.flakes:
-            flake["y"] += flake["vy"] * dt
-            flake["x"] += (wind + math.sin(self.t * 1.3 + flake["phase"]) * flake["sway"]) * dt
-            if flake["y"] < -dp(12):
-                flake["y"] = height + dp(12)
-                flake["x"] = self.rng.uniform(0, width)
-            if flake["x"] < -dp(16):
-                flake["x"] = width + dp(10)
-            elif flake["x"] > width + dp(16):
-                flake["x"] = -dp(10)
-            flake["instr"].pos = (self.x + flake["x"], self.y + flake["y"])
+        for mover in self.movers:
+            mover["y"] += mover["vy"] * dt
+            if mover["kind"] == "snow":
+                mover["phase"] = mover.get("phase", 0) + dt * 1.3
+                mover["x"] += (wind + math.sin(mover["phase"]) * mover["sway"]) * dt
+            else:
+                mover["x"] += mover["vx"] * dt
+            if mover["y"] < -dp(20):
+                mover["y"] = height + dp(20)
+                mover["x"] = self.rng.uniform(0, width)
+            if mover["x"] < -dp(24):
+                mover["x"] = width + dp(12)
+            elif mover["x"] > width + dp(24):
+                mover["x"] = -dp(12)
+            if mover["kind"] == "rain":
+                mover["instr"].points = [self.x + mover["x"], self.y + mover["y"],
+                                         self.x + mover["x"] - dp(3), self.y + mover["y"] + mover["length"]]
+            else:
+                mover["instr"].pos = (self.x + mover["x"], self.y + mover["y"])
