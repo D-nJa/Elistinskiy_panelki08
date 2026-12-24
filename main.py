@@ -38,6 +38,7 @@ COLOURS = {
     "paper_dark": "#22304D",     # кнопки: на тон светлее карточек
     "paper_press": "#2C3D60",
     "chip": "#1B2740",           # плашки состояния: не цвет кнопок, иначе их путают
+    "amber": "#E0A63C",          # плашка дня: золотая, но не цвет кнопки отправки
     "stamp": "#F5C45A",          # золото: кнопка отправки и акценты
     "ink": "#EAF0FA",            # основной текст — светлый
     "ink_soft": "#93A3BF",       # подписи и пояснения
@@ -95,7 +96,8 @@ class PanelButton(Rounded, Button):
 
     radius = 14
 
-    def __init__(self, primary=False, **kwargs):
+    def __init__(self, primary=False, fill=None, **kwargs):
+        self.fill_name = fill
         kwargs.setdefault("background_normal", "")
         kwargs.setdefault("background_down", "")
         kwargs.setdefault("background_color", (0, 0, 0, 0))
@@ -109,7 +111,7 @@ class PanelButton(Rounded, Button):
         kwargs.setdefault("color", colour("deep") if primary else colour("ink"))
         super().__init__(**kwargs)
         self.primary = primary
-        self.build_panel(colour("stamp") if primary else colour("paper_dark"), colour("line"))
+        self.build_panel(self.base_fill(), colour("line"))
         self.bind(state=self.paint_state)
         self.bind(width=lambda instance, value: setattr(instance, "text_size", (value - dp(14), None)))
         self.bind(text=self.fit_label)
@@ -122,12 +124,14 @@ class PanelButton(Rounded, Button):
             return
         instance.font_size = sp(9.5) if len(plain) > 11 else sp(11)
 
+    def base_fill(self):
+        if self.fill_name:
+            return colour(self.fill_name)
+        return colour("stamp") if self.primary else colour("paper_dark")
+
     def paint_state(self, *_):
         pressed = self.state == "down"
-        if self.primary:
-            self.fill_colour.rgba = colour("paper_press") if pressed else colour("stamp")
-        else:
-            self.fill_colour.rgba = colour("paper_press") if pressed else colour("paper_dark")
+        self.fill_colour.rgba = colour("paper_press") if pressed else self.base_fill()
         # Нажали — панель загорелась золотом обводки.
         self.edge_colour.rgba = colour("gold") if pressed else colour("line")
 
@@ -267,7 +271,7 @@ class TopBar(BoxLayout):
     def __init__(self, **kwargs):
         super().__init__(orientation="horizontal", size_hint_y=None, height=dp(44),
                          spacing=dp(10), **kwargs)
-        self.day = PanelLabel(text="—", fill="stamp", ink="deep", size=(dp(44), dp(44)),
+        self.day = PanelLabel(text="—", fill="amber", ink="deep", size=(dp(44), dp(44)),
                               font_size=sp(19))
         self.info = BoxLayout(orientation="vertical", spacing=0)
         self.period = Label(text="", markup=True, font_size=sp(10), bold=True, halign="left",
@@ -281,8 +285,8 @@ class TopBar(BoxLayout):
         self.money = Label(text="", markup=True, font_size=sp(15), bold=True, halign="right",
                            valign="middle", color=colour("gold"))
         self.money.bind(size=lambda inst, val: setattr(inst, "text_size", val))
-        self.gear = PanelButton(text=markup("⚙"), primary=False, size_hint=(None, 1),
-                                width=dp(44), font_size=sp(17))
+        self.gear = PanelButton(text=markup("⚙"), fill="paper", size_hint=(None, 1),
+                                width=dp(44), font_size=sp(17), color=colour("gold"))
         self.add_widget(self.day)
         self.add_widget(self.info)
         self.add_widget(self.money)
