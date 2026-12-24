@@ -177,8 +177,8 @@ class NinetiesTest(unittest.TestCase):
         self.assertNotIn("5 000 ₽", rest)
         markup = pretty.format_answer(rest)
         self.assertIn("[size=19sp]", markup)         # заголовок вкладки крупнее основного текста
-        self.assertIn("[color=A6402A]", markup)     # and it is the rust of the signboard
-        self.assertIn("[color=6E5C43]", markup)     # the state line is muted
+        self.assertIn("[color=F5C45A]", markup)     # заголовок золотом, как акцент интерфейса
+        self.assertIn("[color=93A3BF]", markup)     # строка состояния — холодная подпись
         self.assertNotIn("5 000 ₽", markup)
         # Buttons go two in a row, and a screen with one button keeps it wide.
         self.assertEqual([len(row) for row in pretty.rows_for([1, 2, 3, 4, 5])], [2, 2, 1])

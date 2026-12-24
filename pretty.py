@@ -7,12 +7,12 @@
 """
 import re
 
-# Плакат девяностых: бумага, тушь и ржавчина. Текст тёмный, деньги — тёмное золото.
-MUTED = "6E5C43"
-GOLD = "9C6A16"
-TEAL = "3E6B63"
-RUST = "A6402A"
-INK = "2A1E12"
+# Ночной город: светлый текст, холодные подписи, золото акцента.
+MUTED = "93A3BF"
+GOLD = "F5C45A"
+TEAL = "7FD1C1"
+RUST = "F2717A"
+INK = "EAF0FA"
 
 # «5 000 ₽», «12 500 ₽» — деньги всегда с неразрывным пробелом или обычным.
 MONEY = re.compile(r"(\d(?:[\d\u00a0 ]*\d)?)\s?₽")
@@ -49,8 +49,8 @@ def format_answer(text):
     out = []
     head = lines[0]
     # Первая строка — название экрана: крупно, с золотой чертой под ним.
-    out.append(f"[b][size=19sp][color={RUST}]{shine(shout(head))}[/color][/size][/b]")
-    out.append(f"[color={RUST}]————————[/color]")
+    out.append(f"[b][size=19sp][color={GOLD}]{shine(shout(head))}[/color][/size][/b]")
+    out.append(f"[color={MUTED}]————————[/color]")
     body = lines[1:]
     for index, line in enumerate(body):
         if META.match(line) and ":" not in line.split("·")[0]:

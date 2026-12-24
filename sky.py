@@ -11,9 +11,9 @@ from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
 from kivy.uix.widget import Widget
 
-RUST = (0.651, 0.251, 0.165, 1)   # вывеска: #A6402A
-INK = (0.165, 0.118, 0.071, 1)    # тушь: #2A1E12
-PAPER = (0.937, 0.890, 0.784, 1)  # бумага: #EFE3C8
+GLASS = (0.086, 0.129, 0.227, 0.92)  # тёмное стекло шапки: #16213A
+LINE = (0.192, 0.271, 0.420, 1)      # обводка: #31456B
+PAPER = (0.918, 0.941, 0.980, 1)     # текст: #EAF0FA
 
 
 def effect(sky):
@@ -39,19 +39,19 @@ class Sky(BoxLayout):
     """A signboard with the name of the game, hung under the status bar."""
 
     def __init__(self, **kwargs):
-        super().__init__(orientation="vertical", size_hint_y=None, height=dp(60), **kwargs)
+        super().__init__(orientation="vertical", size_hint_y=None, height=dp(52), **kwargs)
         self.period = "night"
         with self.canvas:
-            self.band_colour = Color(*RUST)
+            self.band_colour = Color(*GLASS)
             self.band = Rectangle()
-            self.high_colour = Color(*INK)
-            self.high = Line(width=dp(2))
-            self.low_colour = Color(*INK)
-            self.low = Line(width=dp(2))
+            self.high_colour = Color(*LINE)
+            self.high = Line(width=dp(1))
+            self.low_colour = Color(*LINE)
+            self.low = Line(width=dp(1))
         self.bind(pos=self.draw, size=self.draw)
-        self.title = Label(text="[b]ЭЛИСТИНСКИЕ ПАНЕЛЬКИ[/b]", markup=True, font_size=dp(19),
-                           size_hint_y=None, height=dp(34), color=PAPER,
-                           halign="left", valign="middle", padding=(dp(15), 0))
+        self.title = Label(text="[b]ЭЛИСТИНСКИЕ ПАНЕЛЬКИ[/b]", markup=True, font_size=dp(17),
+                           size_hint_y=None, height=dp(38), color=PAPER,
+                           halign="left", valign="middle", padding=(dp(16), 0))
         self.title.bind(width=lambda instance, value: setattr(instance, "text_size",
                                                               (value - dp(30), None)))
         # The signboard hangs at the bottom of the band; above it the winter sky shows through.
@@ -67,9 +67,7 @@ class Sky(BoxLayout):
     def draw(self, *_):
         x, y = self.pos
         width, height = self.size
-        band_height = self.title.height
-        band_y = min(y + height - band_height, max(y, self.title.y))
-        self.band.pos = (x, band_y)
-        self.band.size = (width, band_height)
-        self.high.points = [x, band_y + band_height, x + width, band_y + band_height]
-        self.low.points = [x, band_y, x + width, band_y]
+        self.band.pos = (x, y)
+        self.band.size = (width, height)
+        self.high.points = [x, y + height, x + width, y + height]
+        self.low.points = [x, y, x + width, y]

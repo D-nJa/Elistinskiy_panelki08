@@ -20,7 +20,7 @@ from sky import effect
 
 PICTURE = Path(__file__).with_name("pictures") / "elista_winter.jpg"
 # Тушь поверх фотографии: к ночи гуще, чтобы карточки читались на любом фоне.
-VEIL = {"morning": 0.26, "day": 0.22, "evening": 0.32, "night": 0.46}
+VEIL = {"morning": 0.34, "day": 0.30, "evening": 0.42, "night": 0.54}
 GOLD = (0.99, 0.80, 0.42)
 LAMP = (1.0, 0.86, 0.56)
 INK = (0.06, 0.06, 0.07)
@@ -47,7 +47,7 @@ class WinterScene(Widget):
         self.snow = InstructionGroup()
         with self.canvas:
             self.photo = Rectangle(texture=self.texture)
-            self.veil_colour = Color(0.04, 0.03, 0.04, VEIL["evening"])
+            self.veil_colour = Color(0.03, 0.06, 0.13, VEIL["evening"])
             self.veil = Rectangle()
             self.glow_colour = Color(*(GOLD + (0.0,)))
             self.glow = Ellipse(size=(0, 0))
@@ -74,7 +74,7 @@ class WinterScene(Widget):
         period = weather.get("period") or "night"
         self.period = period if period in VEIL else "night"
         self.weather = effect(weather.get("sky") or "")
-        self.veil_colour.rgba = (0.04, 0.03, 0.04, VEIL[self.period])
+        self.veil_colour.rgba = (0.03, 0.06, 0.13, VEIL[self.period])
         self.build_flakes()
         self.place()
 
