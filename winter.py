@@ -110,7 +110,9 @@ class WinterScene(Widget):
             return
         self.high.texture = texture
         self.high_colour.a = 0
-        Animation(a=1, d=0.9, t="in_out_quad").bind(on_complete=self.swap).start(self.high_colour)
+        fade = Animation(a=1, d=0.9, t="in_out_quad")
+        fade.bind(on_complete=self.swap)
+        fade.start(self.high_colour)
 
     def swap(self, *_):
         self.low.texture = self.high.texture
