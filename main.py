@@ -182,7 +182,7 @@ class Bar(Widget):
     value = NumericProperty(0.0)
 
     def __init__(self, tint="gold", **kwargs):
-        super().__init__(size_hint_y=None, height=dp(6), **kwargs)
+        super().__init__(size_hint_y=None, height=dp(5), **kwargs)
         with self.canvas:
             self.track_colour = Color(*colour("paper_press"))
             self.track = RoundedRectangle(radius=[dp(4)])
@@ -205,7 +205,7 @@ class StatLine(BoxLayout):
 
     def __init__(self, title, tint, **kwargs):
         super().__init__(orientation="vertical", spacing=dp(2), **kwargs)
-        head = BoxLayout(size_hint_y=None, height=dp(14), spacing=dp(6))
+        head = BoxLayout(size_hint_y=None, height=dp(13), spacing=dp(6))
         self.caption = Label(text=title, markup=True, font_size=sp(10.5), halign="left",
                              valign="middle", color=colour("ink_soft"))
         self.value = Label(text="", markup=True, font_size=sp(11), bold=True, halign="right",
@@ -240,12 +240,12 @@ class PlayerCard(Rounded, BoxLayout):
     radius = 18
 
     def __init__(self, **kwargs):
-        super().__init__(orientation="horizontal", size_hint_y=None, height=dp(64),
-                         padding=(dp(10), dp(7)), spacing=dp(12), **kwargs)
+        super().__init__(orientation="horizontal", size_hint_y=None, height=dp(60),
+                         padding=(dp(10), dp(6)), spacing=dp(12), **kwargs)
         self.build_panel(colour("paper"), colour("line"))
         self.avatar = Avatar(size_hint=(None, None), size=(dp(44), dp(44)))
         self.avatar.bind(size=lambda inst, val: setattr(inst, "radius", val[0] / 2))
-        right = BoxLayout(orientation="vertical", spacing=dp(5))
+        right = BoxLayout(orientation="vertical", spacing=dp(4))
         self.health = StatLine("Здоровье", "rust")
         self.energy = StatLine("Энергия", "gold")
         right.add_widget(self.health)
@@ -265,7 +265,7 @@ class TopBar(BoxLayout):
     """Верхняя панель: день, время и деньги — как в живой игре."""
 
     def __init__(self, **kwargs):
-        super().__init__(orientation="horizontal", size_hint_y=None, height=dp(46),
+        super().__init__(orientation="horizontal", size_hint_y=None, height=dp(44),
                          spacing=dp(10), **kwargs)
         self.day = PanelLabel(text="—", fill="stamp", ink="deep", size=(dp(44), dp(44)),
                               font_size=sp(19))
@@ -314,20 +314,25 @@ class Hero(BoxLayout):
     """Заголовок сцены поверх зимней Элисты."""
 
     def __init__(self, **kwargs):
-        super().__init__(orientation="vertical", size_hint_y=None, height=dp(64), **kwargs)
-        self.weather = Label(text="", markup=True, font_size=sp(10.5), bold=True, halign="left",
-                             valign="middle", color=colour("gold"), size_hint_y=None, height=dp(16))
-        self.title = Label(text="ЭЛИСТА", markup=True, font_size=sp(30), bold=True, halign="left",
-                           valign="bottom", color=colour("ink"))
-        for label in (self.weather, self.title):
+        super().__init__(orientation="vertical", spacing=dp(1), size_hint_y=None, height=dp(68), **kwargs)
+        self.weather = Label(text="", markup=True, font_size=sp(10), bold=True, halign="left",
+                             valign="middle", color=colour("gold"), size_hint_y=None, height=dp(15))
+        self.title = Label(text="ЭЛИСТА", markup=True, font_size=sp(26), bold=True, halign="left",
+                           valign="bottom", color=colour("ink"), size_hint_y=None, height=dp(34))
+        self.place = Label(text="", markup=True, font_size=sp(11), halign="left", valign="top",
+                           color=colour("ink_soft"), size_hint_y=None, height=dp(14))
+        for label in (self.weather, self.title, self.place):
             label.bind(size=lambda inst, val: setattr(inst, "text_size", val))
         self.add_widget(self.weather)
         self.add_widget(self.title)
+        self.add_widget(self.place)
 
-    def show(self, weather):
+    def show(self, weather, clock=None):
         name = (weather.get("name") or "").upper()
         sky = (weather.get("sky") or "").upper()
-        self.weather.text = markup(f"{name} · {sky}".strip(" ·"))
+        self.weather.text = markup(f"{name} · {sky}".strip(" ·")) if (name or sky) else ""
+        place = (clock or {}).get("place") or ""
+        self.place.text = markup(place)
 
 
 class PictureFrame(StencilView):
@@ -468,7 +473,7 @@ class PanelkiApp(App):
         weather = result.get("weather") or {}
         values, rest = chips(text)
         self.top.show(values, weather, moment(text))
-        self.hero.show(weather)
+        self.hero.show(weather, moment(text))
         self.stats.show(values)
         self.scene.set_weather(weather)
         self.answer.text = decorate(format_answer(rest))
@@ -477,7 +482,7 @@ class PanelkiApp(App):
         self.items = [item for row in result.get("buttons", []) for item in row]
         self.buttons_box.clear_widgets()
         for row in rows_for(self.items, 3):
-            row_box = GridLayout(cols=max(1, len(row)), spacing=dp(7), size_hint_y=None, height=dp(56))
+            row_box = GridLayout(cols=max(1, len(row)), spacing=dp(7), size_hint_y=None, height=dp(52))
             for item in row:
                 btn = PanelButton(text=tile(item["label"].upper()), font_size=sp(11))
                 btn.bind(on_release=lambda instance, data=item: self.send_button(data))
@@ -501,7 +506,7 @@ class PanelkiApp(App):
     def fit_scrolls(self, *_):
         """The buttons take the height they need, the answer takes the rest of the screen."""
         needed = self.buttons_box.minimum_height + dp(6)
-        limit = max(dp(110), Window.height * 0.36)
+        limit = max(dp(110), Window.height * 0.38)
         self.buttons_scroll.height = min(needed, limit)
 
     def on_resize(self, *_):

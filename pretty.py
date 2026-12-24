@@ -67,14 +67,17 @@ def format_answer(text):
 
 TIME = re.compile(r"\b(\d{1,2}:\d{2})\b")
 DATE = re.compile(r"\b(\d{1,2})\.(\d{2})\b")
+PLACE = re.compile(r"📍\s*([^\n]+)")
 
 
 def moment(text):
     """Время и число из строки состояния: «Вечер · 20:15 · 23.12» → 20:15 и 23."""
     found_time = TIME.search(text or "")
     found_date = DATE.search(text or "")
+    found_place = PLACE.search(text or "")
     return {"time": found_time.group(1) if found_time else "",
-            "day": found_date.group(1) if found_date else ""}
+            "day": found_date.group(1) if found_date else "",
+            "place": found_place.group(1).strip() if found_place else ""}
 
 
 def rows_for(items, per_row=3):

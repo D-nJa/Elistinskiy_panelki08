@@ -188,8 +188,10 @@ class NinetiesTest(unittest.TestCase):
         self.assertEqual([len(row) for row in pretty.rows_for([1, 2, 3, 4, 5])], [3, 2])
         self.assertEqual(pretty.rows_for(["Меню"]), [["Меню"]])
         # Время и число для верхней панели берутся из строки состояния.
-        self.assertEqual(pretty.moment("Вечер · 20:15 · 23.12"), {"time": "20:15", "day": "23"})
-        self.assertEqual(pretty.moment(""), {"time": "", "day": ""})
+        self.assertEqual(pretty.moment("Вечер · 20:15 · 23.12"),
+                         {"time": "20:15", "day": "23", "place": ""})
+        self.assertEqual(pretty.moment(""), {"time": "", "day": "", "place": ""})
+        self.assertEqual(pretty.moment("📍 1-й микрорайон")["place"], "1-й микрорайон")
         # Nothing of the engine text can break the markup.
         self.assertIn("&bl;", pretty.format_answer("Встреча [id1|Петя] в 18:00"))
 
