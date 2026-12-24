@@ -27,6 +27,7 @@ from kivy.uix.widget import Widget
 from kivy.utils import get_color_from_hex, platform
 
 from offline_engine import OfflineGame
+import updater
 from pretty import chips, format_answer, moment, rows_for
 from winter import WinterScene
 
@@ -387,6 +388,76 @@ class CarCard(Rounded, BoxLayout):
         self.opacity = 1 if car else 0
 
 
+def open_link(url):
+    """Открыть ссылку в браузере телефона: сначала системным Intent, потом запасным путём."""
+    try:
+        from jnius import autoclass
+        intent = autoclass("android.content.Intent")
+        uri = autoclass("android.net.Uri")
+        activity = autoclass("org.kivy.android.PythonActivity").mActivity
+        start = intent(intent.ACTION_VIEW, uri.parse(url))
+        activity.startActivity(start)
+        return True
+    except Exception:
+        pass
+    try:
+        import webbrowser
+        return webbrowser.open(url)
+    except Exception:
+        return False
+
+
+class UpdateOverlay(FloatLayout):
+    """Затемнение и карточка «вышло обновление» поверх всего экрана."""
+
+    def __init__(self, found, on_download, on_later, **kwargs):
+        super().__init__(size_hint=(1, 1), **kwargs)
+        with self.canvas.before:
+            self.dim_colour = Color(0.02, 0.03, 0.07, 0.78)
+            self.dim = Rectangle(pos=self.pos, size=self.size)
+        self.bind(pos=self.paint_dim, size=self.paint_dim)
+
+        card = Rounded(BoxLayout(orientation="vertical", size_hint=(0.9, None), height=dp(268),
+                                 spacing=dp(10), padding=(dp(18), dp(16))))
+        card.radius = 20
+        card.pos_hint = {"center_x": 0.5, "center_y": 0.52}
+        card.build_panel(colour("paper"), colour("gold"))
+        title = Label(text=markup(f"ВЫШЛО ОБНОВЛЕНИЕ {found['version']}"), markup=True,
+                      font_size=sp(17), bold=True, halign="left", valign="middle",
+                      color=colour("gold"), size_hint_y=None, height=dp(28))
+        notes = Label(text=markup(found.get("notes") or "Новая версия игры готова к установке."),
+                      markup=True, font_size=sp(13), halign="left", valign="top",
+                      color=colour("ink"), size_hint_y=None, height=dp(96))
+        for label in (title, notes):
+            label.bind(width=lambda inst, val: setattr(inst, "text_size", (val, None)))
+        row = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(9))
+        later = PanelButton(text=markup("ПОЗЖЕ"), fill="paper_dark")
+        later.bind(on_release=lambda *_: on_later())
+        download = PanelButton(text=markup("СКАЧАТЬ"), primary=True)
+        download.bind(on_release=lambda *_: on_download(found))
+        row.add_widget(later)
+        row.add_widget(download)
+        for widget in (title, notes, row):
+            card.add_widget(widget)
+        self.add_widget(card)
+
+    def paint_dim(self, *_):
+        self.dim.pos, self.dim.size = self.pos, self.size
+
+    def on_touch_down(self, touch):
+        # Тап мимо карточки закрывает окно, как обычное всплывающее сообщение.
+        if not self.collide_point(*touch.pos):
+            return False
+        if not any(child.collide_point(*touch.pos) for child in self.children):
+            self.dismiss()
+            return True
+        return super().on_touch_down(touch)
+
+    def dismiss(self):
+        if self.parent:
+            self.parent.remove_widget(self)
+
+
 class PanelkiApp(App):
     title = "Элистинские панельки"
 
@@ -451,6 +522,8 @@ class PanelkiApp(App):
         root.add_widget(bottom)
 
         self.render(self.game.start())
+        # Обновления проверяются в фоне: играть это не мешает, сети нет — молчим.
+        Clock.schedule_once(self.check_updates, 3)
         return self.stage
 
     def fit_system_bars(self, *_):
@@ -502,6 +575,37 @@ class PanelkiApp(App):
         self.answer_scroll.opacity = 0
         Animation(opacity=1, d=0.22).start(self.answer_scroll)
         Clock.schedule_once(self.fit_scrolls, 0)
+
+    def check_updates(self, *_):
+        """Спросить сервер о новой версии в отдельном потоке."""
+        if getattr(self, "update_asked", False):
+            return
+        self.update_asked = True
+        import threading
+        threading.Thread(target=self.ask_for_update, daemon=True).start()
+
+    def ask_for_update(self):
+        found = updater.check(updater.VERSION)
+        if found:
+            Clock.schedule_once(lambda dt: self.show_update(found), 0)
+
+    def show_update(self, found):
+        """Показать окно обновления поверх сцены."""
+        if getattr(self, "update_window", None) or not found:
+            return
+        self.update_window = UpdateOverlay(found, on_download=self.download_update,
+                                           on_later=self.close_update)
+        self.stage.add_widget(self.update_window)
+
+    def close_update(self):
+        if getattr(self, "update_window", None):
+            self.update_window.dismiss()
+            self.update_window = None
+
+    def download_update(self, found):
+        """Кнопка «Скачать»: открываем ссылку на APK в браузере телефона."""
+        open_link(updater.link(found))
+        self.close_update()
 
     def open_settings(self, *_):
         """Шестерёнка в верхней панели открывает настройки, если они есть на экране."""

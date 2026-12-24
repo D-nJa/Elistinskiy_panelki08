@@ -20,6 +20,8 @@ icon.adaptive_background.filename = icons/background.png
 presplash.filename = icons/presplash.jpg
 android.presplash_color = #101920
 android.api = 35
+# Обновления: приложению нужна сеть, чтобы узнать о новой версии.
+android.permissions = INTERNET
 # Python 3.14, which python-for-android builds, does not support Android older than 7.0.
 android.minapi = 24
 android.archs = arm64-v8a, armeabi-v7a

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import updater
 from offline_engine import OfflineGame
 
 
@@ -244,3 +245,45 @@ class NinetiesTest(unittest.TestCase):
                      "NumericProperty", "Color", "Line", "Rectangle", "RoundedRectangle"):
             if re.search(rf"\b{name}\b", source):
                 self.assertIn(name, imports, f"main.py использует {name}, но не импортирует")
+
+
+class UpdateTest(unittest.TestCase):
+    """Обновления: версия сравнивается числами, а окно не ломает игру."""
+
+    def test_versions_compare_by_numbers(self):
+        self.assertTrue(updater.is_newer("1.2", "1.1"))
+        self.assertTrue(updater.is_newer("1.10", "1.9"))
+        self.assertTrue(updater.is_newer("2", "1.99"))
+        self.assertFalse(updater.is_newer("1.1", "1.1"))
+        self.assertFalse(updater.is_newer("1.0", "1.1.9"))
+        self.assertFalse(updater.is_newer("", "1.0"))
+
+    def test_a_broken_manifest_means_no_update(self):
+        self.assertIsNone(updater.manifest("не json вовсе"))
+        self.assertIsNone(updater.manifest("{}"))
+        self.assertIsNone(updater.manifest("[1, 2, 3]"))
+        self.assertIsNone(updater.manifest('{"version": "скоро"}'))
+        found = updater.manifest('{"version": "1.4", "notes": "что нового"}')
+        self.assertEqual(found["version"], "1.4")
+        self.assertEqual(found["notes"], "что нового")
+
+    def test_the_version_file_matches_the_code(self):
+        """version.json и updater.VERSION правятся вместе, иначе игроки не увидят обновление."""
+        import json
+        data = json.loads((Path(__file__).with_name("version.json")).read_text(encoding="utf-8"))
+        self.assertEqual(data["version"], updater.VERSION)
+        self.assertTrue(data["notes"].strip())
+        self.assertIn("releases/latest/download", data["url"])
+
+    def test_the_game_asks_the_server_and_shows_the_window(self):
+        source = (Path(__file__).with_name("main.py")).read_text(encoding="utf-8")
+        self.assertIn("updater.check(updater.VERSION)", source)   # спрашиваем сервер
+        self.assertIn("Clock.schedule_once(self.check_updates", source)
+        self.assertIn("class UpdateOverlay", source)              # окно обновления
+        self.assertIn("updater.link(found)", source)              # кнопка «Скачать»
+        # Проверка идёт в фоне: интерфейс не ждёт сеть.
+        self.assertIn("threading.Thread(target=self.ask_for_update", source)
+
+    def test_the_app_may_reach_the_network(self):
+        spec = (Path(__file__).with_name("buildozer.spec")).read_text(encoding="utf-8")
+        self.assertIn("android.permissions = INTERNET", spec)
