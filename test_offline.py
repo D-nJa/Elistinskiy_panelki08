@@ -226,3 +226,15 @@ class NinetiesTest(unittest.TestCase):
         build = source.split("def build(self)", 1)[1]
         self.assertLess(build.index("self.top = TopBar()"), build.index("self.fit_system_bars()"))
         self.assertLess(build.index("self.stats = PlayerCard()"), build.index("self.fit_system_bars()"))
+
+    def test_every_used_widget_is_imported(self):
+        """Имя из Kivy, которое забыли импортировать, валит приложение на старте."""
+        import re
+        source = (Path(__file__).with_name("main.py")).read_text(encoding="utf-8")
+        imports = "\n".join(line for line in source.splitlines()
+                            if line.startswith(("from kivy", "import kivy")))
+        for name in ("Widget", "Label", "Button", "TextInput", "ScrollView", "GridLayout",
+                     "BoxLayout", "FloatLayout", "StencilView", "Image", "Animation", "Clock",
+                     "NumericProperty", "Color", "Line", "Rectangle", "RoundedRectangle"):
+            if re.search(rf"\b{name}\b", source):
+                self.assertIn(name, imports, f"main.py использует {name}, но не импортирует")

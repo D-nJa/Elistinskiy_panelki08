@@ -1,4 +1,3 @@
-import os
 import re
 from pathlib import Path
 
@@ -13,6 +12,7 @@ from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.logger import Logger
 from kivy.metrics import dp, sp
+from kivy.properties import NumericProperty
 from kivy.graphics import Color, Line, Rectangle, RoundedRectangle
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.floatlayout import FloatLayout
@@ -23,11 +23,11 @@ from kivy.uix.label import Label
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.stencilview import StencilView
 from kivy.uix.textinput import TextInput
+from kivy.uix.widget import Widget
 from kivy.utils import get_color_from_hex, platform
 
 from offline_engine import OfflineGame
 from pretty import chips, format_answer, moment, rows_for
-from kivy.properties import NumericProperty
 from winter import WinterScene
 
 from symbols import decorate, markup
