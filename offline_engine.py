@@ -52,9 +52,11 @@ class OfflineGame:
         import city500
         import winter510
         now = int(time.time())
-        _, (period, name) = city500.clock(now)
+        moment, (period, name) = city500.clock(now)
         sky, _ = winter510.weather(now)
-        return {"period": period, "name": name, "sky": sky}
+        # Время и число возит сама игра, а не текст экрана: они нужны верхней панели всегда.
+        return {"period": period, "name": name, "sky": sky,
+                "time": f"{moment:%H:%M}", "date": f"{moment:%d.%m}"}
 
     def car_card(self):
         """The player's car: what to show when there is no photo of it."""

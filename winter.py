@@ -170,8 +170,9 @@ class WinterScene(Widget):
         if not (width and height and texture and texture.size[0] and texture.size[1]):
             return
         iw, ih = texture.size
-        # Картинка накрывает экран с запасом: этот запас и уходит в дрейф.
-        k = max(width / iw, height / ih) * 1.08
+        # Картинка накрывает экран почти без запаса: масштаб 1:1, поэтому она резкая,
+        # а маленький запас (4%) уходит на дыхание сцены.
+        k = max(width / iw, height / ih) * 1.04
         self.base = (iw * k, ih * k)
         self.place()
 

@@ -227,6 +227,12 @@ class NinetiesTest(unittest.TestCase):
         self.assertLess(build.index("self.top = TopBar()"), build.index("self.fit_system_bars()"))
         self.assertLess(build.index("self.stats = PlayerCard()"), build.index("self.fit_system_bars()"))
 
+    def test_the_answer_is_never_faded_out_forever(self):
+        """Экран гас в ноль и не возвращался: карточка ответа пропадала совсем."""
+        source = (Path(__file__).with_name("main.py")).read_text(encoding="utf-8")
+        self.assertNotIn("self.answer.opacity = 0", source)
+        self.assertIn("Animation(opacity=1", source)
+
     def test_every_used_widget_is_imported(self):
         """Имя из Kivy, которое забыли импортировать, валит приложение на старте."""
         import re

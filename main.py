@@ -161,8 +161,10 @@ def tile(label):
     """Плитка меню: значок сверху, подпись снизу — как в современном интерфейсе."""
     found = ICON_AND_WORD.match(label)
     if found and not found.group(1)[0].isalnum():
+        words = found.group(2)
+        size = "10.5sp" if len(words) <= 9 else "9.5sp"
         return (f"[size=18sp]{markup(found.group(1))}[/size]\n"
-                f"[size=10.5sp][b]{markup(found.group(2))}[/b][/size]")
+                f"[size={size}][b]{markup(words)}[/b][/size]")
     return f"[size=11sp][b]{markup(label)}[/b][/size]"
 
 
@@ -207,7 +209,8 @@ class Bar(Widget):
 class StatLine(BoxLayout):
     """Подпись, значение и полоска: «Здоровье · 80%»."""
 
-    def __init__(self, title, tint, **kwargs):
+    def __init__(self, title, tint, pattern, **kwargs):
+        self.pattern = re.compile(pattern)
         super().__init__(orientation="vertical", spacing=dp(2), **kwargs)
         head = BoxLayout(size_hint_y=None, height=dp(13), spacing=dp(6))
         self.caption = Label(text=title, markup=True, font_size=sp(10.5), halign="left",
@@ -223,7 +226,8 @@ class StatLine(BoxLayout):
         self.add_widget(self.bar)
 
     def show(self, text):
-        self.value.text = markup(text)
+        found = self.pattern.search(text or "")
+        self.value.text = markup(found.group(0).replace(" ", "") if found else "—")
         self.bar.show(text)
 
 
@@ -250,8 +254,8 @@ class PlayerCard(Rounded, BoxLayout):
         self.avatar = Avatar(size_hint=(None, None), size=(dp(44), dp(44)))
         self.avatar.bind(size=lambda inst, val: setattr(inst, "radius", val[0] / 2))
         right = BoxLayout(orientation="vertical", spacing=dp(4))
-        self.health = StatLine("Здоровье", "rust")
-        self.energy = StatLine("Энергия", "gold")
+        self.health = StatLine("Здоровье", "rust", r"\d{1,3}\s?%")
+        self.energy = StatLine("Энергия", "gold", r"\d+\s*/\s*\d+")
         right.add_widget(self.health)
         right.add_widget(self.energy)
         self.add_widget(self.avatar)
@@ -296,10 +300,10 @@ class TopBar(BoxLayout):
         for text, kind in values:
             if kind == "money":
                 self.money.text = markup(text)
-        name = (weather.get("name") or "").upper()
-        self.period.text = markup(name)
-        self.clock.text = markup(clock.get("time") or "")
-        self.day.text = markup(clock.get("day") or "—")
+        self.period.text = markup((weather.get("name") or "").upper())
+        self.clock.text = markup(weather.get("time") or clock.get("time") or "")
+        date = weather.get("date") or ""
+        self.day.text = markup(date.split(".")[0] if date else (clock.get("day") or "—"))
 
 
 class PanelLabel(Rounded, Label):
@@ -495,7 +499,6 @@ class PanelkiApp(App):
         self.answer_scroll.scroll_y = 1
         self.buttons_scroll.scroll_y = 1
         # Экран оживает: карточка ответа проявляется, а не появляется рывком.
-        self.answer.opacity = 0
         self.answer_scroll.opacity = 0
         Animation(opacity=1, d=0.22).start(self.answer_scroll)
         Clock.schedule_once(self.fit_scrolls, 0)
