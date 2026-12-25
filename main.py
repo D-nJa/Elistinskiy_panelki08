@@ -14,15 +14,14 @@ from kivy.core.window import Window
 from kivy.logger import Logger
 from kivy.metrics import dp, sp
 from kivy.properties import NumericProperty
-from kivy.graphics import Color, Ellipse, Line, Rectangle, RoundedRectangle
+from kivy.graphics import (Color, Ellipse, Line, Rectangle, RoundedRectangle,
+                           StencilPop, StencilPush, StencilUnUse, StencilUse)
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.button import Button
 from kivy.uix.gridlayout import GridLayout
-from kivy.uix.image import Image
 from kivy.uix.label import Label
 from kivy.uix.scrollview import ScrollView
-from kivy.uix.stencilview import StencilView
 from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
 from kivy.utils import get_color_from_hex, platform
@@ -247,46 +246,59 @@ def piece(name):
     return str(PIECES / name)
 
 
-class Avatar(StencilView):
-    """Круглая аватарка: фото героя по полу игрока, пока профиль не создан — значок."""
+class Avatar(Widget):
+    """Круглая аватарка: фото героя по полу игрока, пока профиль не создан — значок.
+
+    Фото рисуется прямо на холсте и обрезается кругом: дочерний виджет-картинка
+    внутри такой рамки не получает размера сам и выходил квадратиком в углу.
+    """
 
     def __init__(self, **kwargs):
-        super().__init__(size_hint=(None, None), size=(dp(46), dp(46)), **kwargs)
+        kwargs.setdefault("size_hint", (None, None))
+        kwargs.setdefault("size", (dp(46), dp(46)))
+        super().__init__(**kwargs)
         with self.canvas.before:
-            self.avatar_colour = Color(*colour("paper_press"))
+            StencilPush()
+            self.mask_colour = Color(1, 1, 1, 1)
             self.mask = Ellipse(size=(0, 0))
+            StencilUse()
+        with self.canvas:
+            self.fill_colour = Color(*colour("paper_press"))
+            self.backdrop = Ellipse(size=(0, 0))
+            self.disc_colour = Color(1, 1, 1, 1)
+            self.disc = Rectangle(size=(0, 0))
+        with self.canvas.after:
+            StencilUnUse()
+            self.mask_again = Ellipse(size=(0, 0))
+            StencilPop()
+            self.ring_colour = Color(*colour("gold"))
+            self.ring = Line(width=dp(1.4))
         self.icon = Label(text=markup("👤"), markup=True, font_size=sp(17), color=colour("gold"),
                           halign="center", valign="middle")
         self.icon.bind(size=lambda inst, val: setattr(inst, "text_size", val))
-        self.image = Image(source="", allow_stretch=True, keep_ratio=True, opacity=0)
         self.add_widget(self.icon)
-        self.add_widget(self.image)
-        with self.canvas.after:
-            self.ring_colour = Color(*colour("gold"))
-            self.ring = Line(width=dp(1.4))
         self.bind(pos=self.paint_avatar, size=self.paint_avatar)
         self.paint_avatar()
 
     def paint_avatar(self, *_):
         self.mask.pos, self.mask.size = self.pos, self.size
-        self.image.pos, self.image.size = self.pos, self.size
+        self.mask_again.pos, self.mask_again.size = self.pos, self.size
+        self.backdrop.pos, self.backdrop.size = self.pos, self.size
+        self.disc.pos, self.disc.size = self.pos, self.size
         self.icon.pos, self.icon.size = self.pos, self.size
         self.ring.circle = (self.center_x, self.center_y, min(self.width, self.height) / 2)
 
     def show(self, name):
         """Фото героя: имя файла из pictures/ или None — тогда остаётся значок."""
-        if not name:
-            self.image.opacity, self.icon.opacity = 0, 1
-            return
-        try:
-            texture = CoreImage(piece(name), nocache=True).texture
-        except Exception:
-            texture = None
-        if texture is None:
-            self.image.opacity, self.icon.opacity = 0, 1
-            return
-        self.image.texture = texture
-        self.image.opacity, self.icon.opacity = 1, 0
+        texture = None
+        if name:
+            try:
+                texture = CoreImage(piece(name), nocache=True).texture
+            except Exception:
+                texture = None
+        self.disc.texture = texture
+        self.disc_colour.a = 1 if texture else 0
+        self.icon.opacity = 0 if texture else 1
 
 
 class PlayerCard(Rounded, BoxLayout):
@@ -298,7 +310,7 @@ class PlayerCard(Rounded, BoxLayout):
         super().__init__(orientation="horizontal", size_hint_y=None, height=dp(72),
                          padding=(dp(10), dp(7)), spacing=dp(12), **kwargs)
         self.build_panel(colour("paper"), colour("line"))
-        self.avatar = Avatar(size_hint=(None, None), size=(dp(46), dp(46)))
+        self.avatar = Avatar(size=(dp(46), dp(46)))
         right = BoxLayout(orientation="vertical", spacing=dp(3))
         self.who = Label(text="", markup=True, font_size=sp(9), bold=True, halign="left",
                          valign="middle", color=colour("ink_soft"), size_hint_y=None, height=dp(12))
@@ -398,43 +410,70 @@ class Hero(BoxLayout):
         self.place.text = markup(place)
 
 
-class HintPlate(Rounded, Label):
-    """Тёмная плитка вместо картинки: графика выключена или файл не открылся."""
-
-    radius = 18
+class HintPlate(Label):
+    """Подпись на месте картинки: графика выключена или файл не открылся."""
 
     def __init__(self, **kwargs):
         super().__init__(markup=True, halign="center", valign="middle", font_size=sp(14),
                          color=colour("ink"), **kwargs)
-        self.build_panel(colour("paper"), colour("line"))
         self.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - dp(30), val[1] - dp(18))))
 
 
-class PictureFrame(StencilView):
+class PictureFrame(FloatLayout):
     """Картинка экрана в скруглённом окне — или плитка с подписью вместо неё.
 
-    Текстура грузится здесь же: после возврата из фона Android теряет её, и картинка
-    становилась белым прямоугольником (kivy/kivy#3671). Ещё одна попытка на каждый
-    показ дешевле, чем пустой экран у игрока.
+    Рисуется на холсте, а не виджетом-картинкой: дочерний виджет внутри такой
+    рамки не получает размера, и на экране оставался белый прямоугольник —
+    та самая «белая панель» автосалона.
+
+    Текстура грузится заново на каждый показ: после возврата из фона Android
+    теряет её (kivy/kivy#3671), и картинка пропадала.
     """
 
     def __init__(self, **kwargs):
         super().__init__(size_hint_y=None, height=0, **kwargs)
-        self.plate = HintPlate()
-        self.image = Image(source="", allow_stretch=True, keep_ratio=True)
-        self.add_widget(self.plate)
-        self.add_widget(self.image)
         with self.canvas.before:
-            Color(1, 1, 1, 1)
-            self.mask = RoundedRectangle(radius=[dp(18)])
+            StencilPush()
+            self.mask_colour = Color(1, 1, 1, 1)
+            self.mask = RoundedRectangle(radius=[dp(18)], size=(0, 0))
+            StencilUse()
+        with self.canvas:
+            self.backdrop_colour = Color(*colour("paper"))
+            self.backdrop = RoundedRectangle(radius=[dp(18)], size=(0, 0))
+            self.picture_colour = Color(1, 1, 1, 1)
+            self.picture = Rectangle(size=(0, 0))
         with self.canvas.after:
+            StencilUnUse()
+            self.mask_again = RoundedRectangle(radius=[dp(18)], size=(0, 0))
+            StencilPop()
             self.frame_colour = Color(*colour("line"))
             self.frame = Line(rounded_rectangle=(0, 0, 0, 0, dp(18)), width=dp(2))
+        self.plate = HintPlate()
+        self.add_widget(self.plate)
+        self.hint = True
+        self.reference = (1, 1)
         self.bind(pos=self.cut, size=self.cut)
 
     def cut(self, *_):
-        self.mask.pos, self.mask.size = self.pos, self.size
-        self.frame.rounded_rectangle = (self.x, self.y, self.width, self.height, dp(18))
+        radius = dp(18)
+        for shape in (self.mask, self.mask_again, self.backdrop):
+            shape.pos, shape.size = self.pos, self.size
+            shape.radius = [radius]
+        self.frame.rounded_rectangle = (self.x, self.y, self.width, self.height, radius)
+        self.plate.pos, self.plate.size = self.pos, self.size
+        self.fit_picture()
+
+    def fit_picture(self):
+        """Картинка вписывается в окно целиком, поля по краям — цвет панели."""
+        width, height = self.width, self.height
+        image_width, image_height = self.reference
+        if not (width and height and image_width and image_height and not self.hint):
+            self.picture.size = (0, 0)
+            return
+        scale = min(width / image_width, height / image_height)
+        size = (image_width * scale, image_height * scale)
+        self.picture.size = size
+        self.picture.pos = (self.x + (width - size[0]) / 2, self.y + (height - size[1]) / 2)
 
     def open_frame(self):
         self.height = dp(190)
@@ -446,11 +485,15 @@ class PictureFrame(StencilView):
         except Exception:
             Logger.exception("Panelki: no picture %s", path)
             texture = None
-        if texture is None:
+        if texture is None or not texture.size[0]:
             return self.show_hint(title, "картинка не открылась")
-        self.image.texture = texture
-        self.image.opacity = 1
+        self.picture.texture = texture
+        self.picture_colour.a = 1
+        self.backdrop_colour.a = 0
+        self.hint = False
+        self.reference = texture.size
         self.plate.opacity = 0
+        self.fit_picture()
         self.open_frame()
 
     def show_hint(self, title="", note=""):
@@ -458,14 +501,18 @@ class PictureFrame(StencilView):
         tail = f"\n[size=11sp][color=93A3BF]{markup(note)}[/color][/size]" if note else ""
         self.plate.text = f"[size=26sp]🖼[/size]\n{head}{tail}"
         self.plate.opacity = 1
-        self.image.opacity = 0
-        self.image.texture = None
+        self.picture_colour.a = 0
+        self.picture.texture = None
+        self.picture.size = (0, 0)
+        self.backdrop_colour.a = 1
+        self.hint = True
         self.open_frame()
 
     def hide(self):
         self.height = 0
         self.opacity = 0
-        self.image.texture = None
+        self.picture.texture = None
+        self.picture.size = (0, 0)
         self.plate.opacity = 0
 
 
