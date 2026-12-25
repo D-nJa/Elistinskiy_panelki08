@@ -208,19 +208,20 @@ def main():
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     check(wait_buttons(lambda n: n == len(menu)), "Back returns to the main menu")
 
-    # Шестерёнка в верхней панели: настройки открываются ею, а не кнопкой на экране.
-    gear = [box for box in boxes(shot("8-gear"), GEAR) if box[3] < 400]
-    check(bool(gear), "the settings gear is in the top bar")
-    tap(gear[0])
-    # Кнопки меню под затемнением теряют свой цвет, на снимке остаются только кнопки окна.
-    check(wait_buttons(lambda n: 0 < n < len(menu)), "the gear opens the settings")
-    shot("9-settings")
-    adb("shell", "input", "tap", "6", "1200")           # тап мимо карточки закрывает окно
-    check(wait_buttons(lambda n: n == len(menu)), "a tap beside the card closes the settings")
+    def keyboard_open():
+        return "mInputShown=true" in adb("shell", "dumpsys", "input_method")
 
+    def open_keyboard():
+        """Тап по полю команды. Медленный эмулятор иногда съедает первый тап — пробуем ещё."""
+        for _ in range(3):
+            send = boxes(screen(), SEND)[0]
+            tap((40, send[1], send[0] - 20, send[3]))
+            if wait_for(keyboard_open, 25):
+                return True
+        return False
+
+    check(open_keyboard(), "the keyboard opens")
     send = boxes(screen(), SEND)[0]
-    tap((40, send[1], send[0] - 20, send[3]))
-    check(wait_for(lambda: "mInputShown=true" in adb("shell", "dumpsys", "input_method"), 30), "the keyboard opens")
     # Raised, and the keyboard does not cover even a part of it.
     height = send[3] - send[1] - 2 * STEP
     check(wait_for(lambda: any(b[1] < send[1] and b[3] - b[1] >= height for b in boxes(screen(), SEND)), 30),
@@ -251,6 +252,22 @@ def main():
     tap(menu[1])
     check(wait_buttons(lambda n: n not in (0, len(menu))), "buttons still work")
     shot("7-after-sleep")
+
+    # Шестерёнка в верхней панели: настройки открываются ею, а не кнопкой на экране.
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    check(wait_buttons(lambda n: n == len(menu)), "the main menu is back for the settings test")
+    gear = [box for box in boxes(shot("8-gear"), GEAR) if box[3] < 400]
+    annotate("notice", f"gear on screen ({abi})", f"found {len(gear)} boxes of the gear colour")
+    check(bool(gear), "the settings gear is in the top bar")
+    tap(gear[0])
+    time.sleep(2)
+    # Кнопки меню под затемнением теряют свой цвет: на снимке остаются только кнопки окна.
+    inside = len(boxes(screen(), BUTTON))
+    annotate("notice", f"settings window ({abi})", f"buttons inside the window: {inside}")
+    check(0 < inside < len(menu), "the gear opens the settings")
+    shot("9-settings")
+    adb("shell", "input", "tap", "6", "1200")           # тап мимо карточки закрывает окно
+    check(wait_buttons(lambda n: n == len(menu)), "a tap beside the card closes the settings")
     check(not crashed(), "no errors in the log")
     annotate("notice", f"Android test passed ({abi})", "\n".join(passed))
 
