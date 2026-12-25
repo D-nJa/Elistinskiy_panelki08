@@ -151,7 +151,6 @@ class NinetiesTest(unittest.TestCase):
         for name in ("scene_day.jpg", "scene_evening.jpg", "scene_night.jpg"):
             self.assertIn(name, source)
         # And the same line, copied as it is, works for every shape of the answer.
-        import re
         namespace = {}
         exec("def name(weather):\n"
              "    words = (weather.get('name') or '').split()\n"
@@ -353,6 +352,7 @@ class InterfaceTest(unittest.TestCase):
         folder = pathlib.Path(__file__).with_name("pictures")
         for name in ("bank", "work", "hospital", "shop", "farm", "steppe", "hall", "business",
                      "crew", "market", "ratings", "money", "apartment", "streets", "fuel",
+                     "dealer", "garage", "service", "phone", "settings",
                      "male", "female", "male_face", "female_face", "profile"):
             path = folder / f"{name}.jpg"
             self.assertTrue(path.exists(), f"нет картинки {name}.jpg")
@@ -367,7 +367,9 @@ class InterfaceTest(unittest.TestCase):
             for command, name in (("улицы", "streets.jpg"), ("банк", "bank.jpg"),
                                   ("работа", "work.jpg"), ("больница", "hospital.jpg"),
                                   ("магазин", "shop.jpg"), ("ферма", "farm.jpg"),
-                                  ("деньги", "money.jpg"), ("топ", "ratings.jpg")):
+                                  ("деньги", "money.jpg"), ("топ", "ratings.jpg"),
+                                  ("телефон", "phone.jpg"), ("азс", "fuel.jpg"),
+                                  ("бренды", "dealer.jpg"), ("сервис", "garage.jpg")):
                 picture = game.send(command)["picture"]
                 self.assertTrue(picture and picture.endswith(name), command)
             game.close()

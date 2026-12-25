@@ -40,4 +40,4 @@ scene.update({'@zone go 14': 'steppe', 'идти 14': 'steppe', 'степь': 's
 scene.update({'автосалон': 'dealer', 'лада': 'dealer', 'сервис': 'garage', 'сто': 'garage', 'организация': 'crew', 'бригада': 'crew', 'банда': 'crew', 'банды': 'crew', 'улицы': 'streets', '@street home': 'streets', 'базар': 'market', 'базар 08': 'market', 'барахолка': 'market', '@bz home': 'market'})
 
 # album447
-scene.update({'топ': 'ratings', '@live top': 'ratings', 'семьи': 'ratings', 'рейтинг авто': 'ratings', 'телефон': 'phone', 'телефоны': 'phone', '@sim home': 'phone', 'экономика': 'money', 'деньги': 'money', 'финансы': 'money', 'настройки': 'settings', 'кнопки': 'settings', 'азс': 'fuel', 'заправка': 'fuel', 'продукты': 'shop'})
+scene.update({'топ': 'ratings', '@live top': 'ratings', 'семьи': 'ratings', 'рейтинг авто': 'ratings', 'телефон': 'phone', 'телефоны': 'phone', '@sim home': 'phone', 'экономика': 'money', 'деньги': 'money', 'финансы': 'money', 'настройки': 'settings', 'кнопки': 'settings', 'азс': 'fuel', 'заправка': 'fuel', 'продукты': 'shop', 'марки': 'dealer', 'бренды': 'dealer'})

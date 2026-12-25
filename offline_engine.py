@@ -9,6 +9,7 @@ from pathlib import Path
 # folder means the game is text only.
 PICTURES = Path(__file__).with_name("pictures")
 # Screens where the player's own car is worth showing.
+DEALER_SCREENS = {"авто", "лада", "автосалон", "купить авто"}
 CAR_SCREENS = {"гараж", "транспорт", "автосалон", "сервис", "сто", "@ask сто",
                "@motor home", "@motor service", "паспорт", "тюнинг", "@tune home"}
 
@@ -74,6 +75,12 @@ class OfflineGame:
         """The picture above the answer and, when the screen is about the car, the car itself."""
         import view442
         scene = "privategarage" if command == "гараж" else "garage" if command in ("сто", "@ask сто") else view442.scene.get(command)
+        if scene == "privategarage" and "privategarage" not in self.pictures:
+            # Своей картинки у личного гаража нет: показываем гараж из pictures/.
+            scene = "garage"
+        if command.startswith("@brands528") and "dealer" in self.pictures:
+            # Список марок — площадь авторынка, а не карточка одной модели.
+            return {"picture": str(self.pictures["dealer"]), "car": None}
         # The dealer and the market show the model that is on the screen right now:
         # "@car513 12" is the card of model 12, "@cat 0 12 автосалон" is the same card older versions send.
         parts = command.split()
@@ -81,6 +88,9 @@ class OfflineGame:
             parts[2] if command.startswith("@cat ") and len(parts) > 2 else ""
         if pick.isdigit() and pick != "0" and f"car{pick}" in self.pictures:
             return {"picture": str(self.pictures[f"car{pick}"]), "car": None}
+        # Список авторынка показывает площадку, а карточка модели — саму машину.
+        if command in DEALER_SCREENS and "dealer" in self.pictures:
+            return {"picture": str(self.pictures["dealer"]), "car": None}
         car = self.car_card() if command in CAR_SCREENS else None
         if car and car["file"] in self.pictures:
             return {"picture": str(self.pictures[car["file"]]), "car": None}
