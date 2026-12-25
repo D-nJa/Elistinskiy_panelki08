@@ -1,4 +1,4 @@
-"""Профиль игрока и настройки приложения: пол, возраст, графика и погода.
+"""Профиль игрока и настройки приложения: пол, возраст, графика, погода и кнопки.
 
 Всё это живёт рядом с сохранением игры, в settings.json: файл маленький, читается
 один раз на старте и переживает перезапуск. Битый файл — это просто настройки по
@@ -13,11 +13,11 @@ from pathlib import Path
 SECRET_CODE = "37473"
 MALE, FEMALE = "м", "ж"
 MIN_AGE, MAX_AGE = 18, 70
-DEFAULTS = {"gender": "", "age": 25, "graphics": True, "weather": True}
+DEFAULTS = {"gender": "", "age": 25, "graphics": True, "weather": True, "icons": True}
 
 
 class Settings:
-    """Настройки игрока: пол, возраст, графика и погода."""
+    """Настройки игрока: пол, возраст, графика, погода и значки на кнопках."""
 
     def __init__(self, folder):
         self.path = Path(folder) / "settings.json"
@@ -63,6 +63,11 @@ class Settings:
     @property
     def weather(self):
         return bool(self.data.get("weather", True))
+
+    @property
+    def icons(self):
+        """Значки на кнопках: выключили — кнопки становятся текстовыми."""
+        return bool(self.data.get("icons", True))
 
     @property
     def gender(self):

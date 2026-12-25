@@ -28,7 +28,7 @@ def resolve(c,s):
  return max(0,number(s))
 def role(c,j):
  if j>0 and j==int(os.getenv('CITY_OWNER') or 0):return 5
- r=c.execute('SELECT role FROM member WHERE id=?',(j,)).fetchone();return min(4,r[0]) if r else 0
+ r=c.execute('SELECT role FROM member WHERE id=?',(j,)).fetchone();return min(5,r[0]) if r else 0  # 5 — хозяин игры: без этого обрезания карточка игрока отвечала «Нет прав»
 
 def audit(c,i,t,text):c.execute('INSERT INTO audit(stamp,actor,cmd) VALUES(?,?,?)',(t,i,text))
 # name, minimum rank, upper limit per operation, preset amounts

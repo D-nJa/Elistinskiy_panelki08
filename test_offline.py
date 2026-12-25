@@ -138,10 +138,33 @@ class NinetiesTest(unittest.TestCase):
         # Every model of the catalogue has a picture of its own, and it is small.
         import garage
         for number in range(1, len(garage.models)):
-            path = folder / f"car{number}.jpg"
-            self.assertTrue(path.exists(), f"нет картинки car{number}.jpg ({garage.label(number)})")
+            path = folder / f"car{number}.png"
+            self.assertTrue(path.exists(), f"нет картинки car{number}.png ({garage.label(number)})")
             self.assertLess(path.stat().st_size, 90_000, path.name)
         self.assertLess((folder / "elista_bg.jpg").stat().st_size, 120_000)
+
+    def test_cars_are_cut_out_and_not_copies_of_each_other(self):
+        """У каждой из 50 машин своя картинка без студийного фона.
+
+        Раньше пять моделей подряд показывали один и тот же кадр вместе с фоном —
+        это и было «машины повторяются».
+        """
+        import pathlib
+        import hashlib
+        folder = pathlib.Path(__file__).with_name("pictures")
+        seen = {}
+        for number in range(1, 51):
+            path = folder / f"car{number}.png"
+            data = path.read_bytes()
+            self.assertEqual(data[:4], b"\x89PNG", path.name)
+            # IHDR: ширина, высота, глубина, тип цвета. 6 — RGBA, 3 — палитра,
+            # у обеих прозрачность приходит в картинку (у палитры — куском tRNS).
+            self.assertIn(data[25], (3, 6), path.name)
+            self.assertTrue(data[25] == 6 or b"tRNS" in data, f"{path.name}: нет прозрачного фона")
+            digest = hashlib.md5(data).hexdigest()
+            self.assertNotIn(digest, seen, f"{path.name} — копия {seen.get(digest)}")
+            seen[digest] = path.name
+        self.assertEqual(len(seen), 50)
 
     def test_the_scene_survives_an_empty_forecast(self):
         """The scene starts before the game says a word: an empty forecast must not crash."""
@@ -165,11 +188,51 @@ class NinetiesTest(unittest.TestCase):
             game.send("меню")
             game.db.execute("UPDATE players SET cash=200000 WHERE id=1")
             game.db.commit()
-            self.assertTrue(game.send("автосалон")["picture"].endswith("car1.jpg"))
+            self.assertTrue(game.send("автосалон")["picture"].endswith("car1.png"))
             game.send("купить авто 12")
             game.send("подтвердить")
             for command in ("гараж", "моя машина", "тюнинг"):
-                self.assertTrue(game.send(command)["picture"].endswith("car12.jpg"), command)
+                self.assertTrue(game.send(command)["picture"].endswith("car12.png"), command)
+            game.close()
+
+    def test_settings_screen_keeps_letters_mail_and_community(self):
+        """«Графика» и «Кнопки» ушли в окно настроек: на экране остались письма, почта, общение."""
+        with tempfile.TemporaryDirectory() as save_dir:
+            game = OfflineGame(save_dir)
+            game.send("меню")
+            screen = game.send("настройки")
+            labels = [item["label"] for row in screen["buttons"] for item in row]
+            joined = " ".join(labels).lower()
+            for kept in ("письма", "почта", "общение"):
+                self.assertIn(kept, joined)
+            self.assertNotIn("графика", joined)
+            self.assertNotIn("кнопки", joined)
+            game.close()
+
+    def test_the_admin_opens_a_player_card_by_number(self):
+        """Хозяин игры жмёт «Игроки → Игрок → #1» и видит карточку, а не «Нет прав»."""
+        with tempfile.TemporaryDirectory() as save_dir:
+            game = OfflineGame(save_dir)
+            game.send("меню")
+            game.db.execute("INSERT OR REPLACE INTO member(id,role) VALUES(?,5)", (1,))
+            game.db.commit()
+
+            def press(screen, word):
+                for row in screen["buttons"]:
+                    for item in row:
+                        if word in item["label"].lower():
+                            return game.send(item["label"], item.get("payload"))
+                raise AssertionError(f"нет кнопки «{word}»: "
+                                     f"{[i['label'] for row in screen['buttons'] for i in row]}")
+
+            panel = game.send("админ")
+            self.assertIn("Управление", panel["text"])
+            tab = press(panel, "игроки")
+            prompt = press(tab, "игрок")
+            self.assertIn("номер", prompt["text"].lower())
+            card = game.send("#1")
+            self.assertIn("Наличные", card["text"])
+            self.assertNotIn("Нет прав", card["text"])
             game.close()
 
     def test_the_screen_is_styled_not_dumped(self):
