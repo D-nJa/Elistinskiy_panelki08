@@ -173,9 +173,14 @@ class NinetiesTest(unittest.TestCase):
         седаном, а пять машин подряд — одна и та же картинка. Теперь рисунок
         строится из описания модели, и описание проверяется здесь.
         """
-        import carart
+        import carspecs
         import cars90
-        self.assertEqual(sorted(carart.CARS), list(range(1, 51)))
+        self.assertEqual(sorted(carspecs.CARS), list(range(1, 51)))
+        # Любой тип кузова из описания умеет рисоваться: есть профиль, окна и стойки.
+        for number, car in carspecs.CARS.items():
+            self.assertIn(car["kind"], carspecs.TOP, number)
+            self.assertIn(car["kind"], carspecs.GLASS_TOP, number)
+            self.assertIn(car["kind"], carspecs.PILLARS, number)
         expected = {
             2: "wagon",        # ВАЗ 2102 — универсал, а не седан
             7: "hatch3",       # 2108 — трёхдверный хэтчбек
@@ -191,9 +196,9 @@ class NinetiesTest(unittest.TestCase):
             29: "cabover",     # УАЗ 3741 «буханка»
         }
         for number, kind in expected.items():
-            self.assertEqual(carart.CARS[number]["kind"], kind, cars90.CARS[number - 1][0])
+            self.assertEqual(carspecs.CARS[number]["kind"], kind, cars90.CARS[number - 1][0])
         # Ни одна пара «кузов + краска» не повторяется: машин пятьдесят, все разные.
-        looks = {(spec["kind"], tuple(spec["body"])) for spec in carart.CARS.values()}
+        looks = {(car["kind"], tuple(car["body"])) for car in carspecs.CARS.values()}
         self.assertEqual(len(looks), 50)
 
     def test_the_scene_survives_an_empty_forecast(self):
