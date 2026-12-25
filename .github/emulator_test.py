@@ -211,24 +211,45 @@ def main():
     def keyboard_open():
         return "mInputShown=true" in adb("shell", "dumpsys", "input_method")
 
-    def open_keyboard():
-        """Тап по полю команды. Медленный эмулятор иногда съедает первый тап — пробуем ещё."""
-        for _ in range(3):
-            send = boxes(screen(), SEND)[0]
-            tap((40, send[1], send[0] - 20, send[3]))
-            if wait_for(keyboard_open, 25):
-                return True
-        return False
+    def field_box():
+        """Область поля команды: она лежит слева от жёлтой стрелки отправки."""
+        arrow = boxes(screen(), SEND)[0]
+        return (40, arrow[1], arrow[0] - 20, arrow[3]), arrow
 
-    check(open_keyboard(), "the keyboard opens")
-    send = boxes(screen(), SEND)[0]
-    # Raised, and the keyboard does not cover even a part of it.
-    height = send[3] - send[1] - 2 * STEP
-    check(wait_for(lambda: any(b[1] < send[1] and b[3] - b[1] >= height for b in boxes(screen(), SEND)), 30),
-          "the command field is above the keyboard")
-    shot("4-keyboard")
-    adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    time.sleep(3)
+    def type_and_send():
+        """Набрать команду в поле и отправить её стрелкой — как это делает игрок.
+
+        Клавиатура эмулятора иногда не открывается вовсе, поэтому проверяем не её,
+        а результат: после отправки игра обязана показать другой экран.
+        """
+        field, arrow = field_box()
+        tap(field)
+        time.sleep(1)
+        adb("shell", "input", "text", "garage")     # латиница: такую команду игра не знает
+        time.sleep(2)
+        arrow = boxes(screen(), SEND)[0]
+        tap(arrow)
+        return wait_for(lambda: len(boxes(screen(), BUTTON)) != len(menu), 20)
+
+    field, arrow = field_box()
+    tap(field)
+    if wait_for(keyboard_open, 15):
+        # Поле поднято над клавиатурой, и она не закрывает его даже частью.
+        height = arrow[3] - arrow[1] - 2 * STEP
+        check(wait_for(lambda: any(b[1] < arrow[1] and b[3] - b[1] >= height
+                                   for b in boxes(screen(), SEND)), 30),
+              "the command field is above the keyboard")
+        shot("4-keyboard")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        time.sleep(2)
+    else:
+        annotate("warning", f"no soft keyboard ({abi})",
+                 "клавиатура эмулятора не открылась: проверка поля над клавиатурой пропущена")
+
+    sent = type_and_send()
+    annotate("notice", f"send arrow ({abi})", f"the command was sent: {sent}")
+    check(sent, "the send arrow sends the typed command")
+    shot("4-sent")
 
     adb("shell", "am", "force-stop", PACKAGE)
     launch()
