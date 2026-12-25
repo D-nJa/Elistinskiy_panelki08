@@ -166,6 +166,36 @@ class NinetiesTest(unittest.TestCase):
             seen[digest] = path.name
         self.assertEqual(len(seen), 50)
 
+    def test_a_car_picture_shows_the_right_kind_of_car(self):
+        """Тип кузова на рисунке совпадает с моделью.
+
+        Жалоба была именно такой: «Запорожец» показывал «Москвича», ВАЗ 2102 был
+        седаном, а пять машин подряд — одна и та же картинка. Теперь рисунок
+        строится из описания модели, и описание проверяется здесь.
+        """
+        import carart
+        import cars90
+        self.assertEqual(sorted(carart.CARS), list(range(1, 51)))
+        expected = {
+            2: "wagon",        # ВАЗ 2102 — универсал, а не седан
+            7: "hatch3",       # 2108 — трёхдверный хэтчбек
+            8: "hatch5", 9: "hatch5",
+            12: "niva", 13: "niva",
+            14: "mini",        # Ока — маленькая
+            16: "hatch5", 17: "hatch5",
+            19: "wagon",       # Иж 2125 «Комби» — универсал
+            20: "zaz",         # ЗАЗ 968 — свой маленький кузов
+            21: "luaz",
+            26: "van",         # Газель
+            27: "jeep", 28: "jeep",
+            29: "cabover",     # УАЗ 3741 «буханка»
+        }
+        for number, kind in expected.items():
+            self.assertEqual(carart.CARS[number]["kind"], kind, cars90.CARS[number - 1][0])
+        # Ни одна пара «кузов + краска» не повторяется: машин пятьдесят, все разные.
+        looks = {(spec["kind"], tuple(spec["body"])) for spec in carart.CARS.values()}
+        self.assertEqual(len(looks), 50)
+
     def test_the_scene_survives_an_empty_forecast(self):
         """The scene starts before the game says a word: an empty forecast must not crash."""
         source = (Path(__file__).with_name("winter.py")).read_text(encoding="utf-8")
