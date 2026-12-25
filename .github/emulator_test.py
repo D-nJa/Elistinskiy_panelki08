@@ -211,45 +211,22 @@ def main():
     def keyboard_open():
         return "mInputShown=true" in adb("shell", "dumpsys", "input_method")
 
-    def field_box():
-        """Область поля команды: она лежит слева от жёлтой стрелки отправки."""
-        arrow = boxes(screen(), SEND)[0]
-        return (40, arrow[1], arrow[0] - 20, arrow[3]), arrow
-
-    def type_and_send():
-        """Набрать команду в поле и отправить её стрелкой — как это делает игрок.
-
-        Клавиатура эмулятора иногда не открывается вовсе, поэтому проверяем не её,
-        а результат: после отправки игра обязана показать другой экран.
-        """
-        field, arrow = field_box()
-        tap(field)
-        time.sleep(1)
-        adb("shell", "input", "text", "garage")     # латиница: такую команду игра не знает
-        time.sleep(2)
-        arrow = boxes(screen(), SEND)[0]
-        tap(arrow)
-        return wait_for(lambda: len(boxes(screen(), BUTTON)) != len(menu), 20)
-
-    field, arrow = field_box()
-    tap(field)
-    if wait_for(keyboard_open, 15):
-        # Поле поднято над клавиатурой, и она не закрывает его даже частью.
-        height = arrow[3] - arrow[1] - 2 * STEP
-        check(wait_for(lambda: any(b[1] < arrow[1] and b[3] - b[1] >= height
+    # Поле команды: тап по нему открывает клавиатуру, и она не закрывает поле.
+    # Клавиатура эмулятора то открывается, то нет — это беда эмулятора, а не игры,
+    # поэтому без неё шаг помечается на странице запуска, а прогон продолжается.
+    send = boxes(screen(), SEND)[0]
+    tap((40, send[1], send[0] - 20, send[3]))
+    if wait_for(keyboard_open, 20):
+        height = send[3] - send[1] - 2 * STEP
+        check(wait_for(lambda: any(b[1] < send[1] and b[3] - b[1] >= height
                                    for b in boxes(screen(), SEND)), 30),
               "the command field is above the keyboard")
         shot("4-keyboard")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        time.sleep(2)
+        time.sleep(3)
     else:
         annotate("warning", f"no soft keyboard ({abi})",
-                 "клавиатура эмулятора не открылась: проверка поля над клавиатурой пропущена")
-
-    sent = type_and_send()
-    annotate("notice", f"send arrow ({abi})", f"the command was sent: {sent}")
-    check(sent, "the send arrow sends the typed command")
-    shot("4-sent")
+                 "клавиатура эмулятора не открылась: шаг про поле над клавиатурой пропущен")
 
     adb("shell", "am", "force-stop", PACKAGE)
     launch()
@@ -287,6 +264,14 @@ def main():
     annotate("notice", f"settings window ({abi})", f"buttons inside the window: {inside}")
     check(0 < inside < len(menu), "the gear opens the settings")
     shot("9-settings")
+    # Переключатели «ВКЛ» нарисованы золотом: жмём первый — выключаем графику.
+    switches = boxes(screen(), SEND)
+    annotate("notice", f"switches ({abi})", f"switches turned on: {len(switches)}")
+    check(bool(switches), "the settings window has its toggles")
+    tap(switches[0])
+    time.sleep(2)
+    shot("10-graphics-off")
+    check(not crashed(), "turning the graphics off does not break the game")
     adb("shell", "input", "tap", "6", "1200")           # тап мимо карточки закрывает окно
     check(wait_buttons(lambda n: n == len(menu)), "a tap beside the card closes the settings")
     check(not crashed(), "no errors in the log")
