@@ -98,16 +98,19 @@ class CardLabel(Rounded, Label):
         super().__init__(**kwargs)
         self.build_panel(colour("paper"), colour("line"))
         # Фон-картинка рисуется после панели и до текста, в тех же скруглённых краях.
+        # Имена с _colour и photo/shade: veil — это число, его нельзя занимать холстом.
         with self.canvas.before:
             StencilPush()
             self.mask_colour = Color(1, 1, 1, 1)
             self.mask = RoundedRectangle(radius=[self.radius], size=(0, 0))
             StencilUse()
-            self.picture_colour = Color(1, 1, 1, 0)
-            self.picture = Rectangle(size=(0, 0))
-            self.veil_colour = Color(0.02, 0.04, 0.09, 0)
-            self.veil = Rectangle(size=(0, 0))
+            self.photo_colour = Color(1, 1, 1, 0)
+            self.photo = Rectangle(size=(0, 0))
+            self.shade_colour = Color(0.02, 0.04, 0.09, 0)
+            self.shade = Rectangle(size=(0, 0))
             StencilUnUse()
+            self.mask_again_colour = Color(1, 1, 1, 1)
+            self.mask_again = RoundedRectangle(radius=[self.radius], size=(0, 0))
             StencilPop()
         self.bind(pos=self.paint_picture, size=self.paint_picture)
 
@@ -120,23 +123,24 @@ class CardLabel(Rounded, Label):
             except Exception:
                 Logger.exception("Panelki: no backdrop %s", path)
         if texture is None or not texture.size[0]:
-            self.picture.texture = None
-            self.picture_colour.a = 0
-            self.veil_colour.a = 0
-            self.picture.size = (0, 0)
+            self.photo.texture = None
+            self.photo_colour.a = 0
+            self.shade_colour.a = 0
+            self.photo.size = (0, 0)
             return False
-        self.picture.texture = texture
-        self.picture_colour.a = 1
-        self.veil_colour.a = self.veil
+        self.photo.texture = texture
+        self.photo_colour.a = 1
+        self.shade_colour.a = self.veil
         self.paint_picture()
         return True
 
     def paint_picture(self, *_):
         radius = dp(18)
-        self.mask.pos, self.mask.size = self.pos, self.size
-        self.mask.radius = [radius]
-        self.veil.pos, self.veil.size = self.pos, self.size
-        texture = self.picture.texture
+        for shape in (self.mask, self.mask_again):
+            shape.pos, shape.size = self.pos, self.size
+            shape.radius = [radius]
+        self.shade.pos, self.shade.size = self.pos, self.size
+        texture = self.photo.texture
         if not texture or not (self.width and self.height):
             return
         image_width, image_height = texture.size
@@ -145,9 +149,9 @@ class CardLabel(Rounded, Label):
         # Картинка закрывает карточку целиком (как обложка), лишнее обрезается краями.
         scale = max(self.width / image_width, self.height / image_height)
         size = (image_width * scale, image_height * scale)
-        self.picture.size = size
-        self.picture.pos = (self.x + (self.width - size[0]) / 2,
-                            self.y + (self.height - size[1]) / 2)
+        self.photo.size = size
+        self.photo.pos = (self.x + (self.width - size[0]) / 2,
+                          self.y + (self.height - size[1]) / 2)
 
 
 class PanelButton(Rounded, Button):

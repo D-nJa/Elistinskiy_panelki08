@@ -14,7 +14,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 PACKAGE = "ru.panelki.elistinskiepanelki"
 ACTIVITY = PACKAGE + "/org.kivy.android.PythonActivity"
@@ -167,6 +167,16 @@ def install():
     return False
 
 
+def frame():
+    """Грубый снимок экрана: по нему видно, что экран сменился, даже когда кнопок столько же."""
+    return screen().resize((72, 144)).convert("L")
+
+
+def differs(before, limit=12):
+    diff = ImageChops.difference(frame(), before).point(lambda value: 255 if value > limit else 0)
+    return bool(diff.getbbox())
+
+
 def wait_buttons(test, seconds=30):
     return wait_for(lambda: test(len(boxes(screen(), BUTTON))), seconds)
 
@@ -214,16 +224,18 @@ def main():
     menu = boxes(shot("1-menu"), BUTTON)
     before = player()
 
+    menu_view = frame()
     tap(menu[1])
-    check(wait_buttons(lambda n: n != len(menu)), "a button opens another screen")
+    # Считаем не кнопки (на разных экранах их бывает поровну), а сам кадр.
+    check(wait_for(lambda: differs(menu_view), 30), "a button opens another screen")
     # Новая картинка раздела рисуется на карточке ответа: приложение не должно падать.
     check(not crashed(), "a section with its picture opens without errors")
-    def section_buttons():
-        found = boxes(screen(), BUTTON)
-        return found if 0 < len(found) != len(menu) else []
-
-    check(wait_for(lambda: bool(section_buttons()), 20), "the section shows its buttons")
-    work = shot("2-work") and section_buttons()
+    check(wait_for(lambda: bool(boxes(screen(), BUTTON)), 20), "the section shows its buttons")
+    section = shot("2-work")
+    work = boxes(section, BUTTON)
+    # Фотография раздела лежит под текстом: в карточке ответа много цветов, а не плитка.
+    photo = section.crop((0, 0, section.width, work[0][1]))
+    annotate("notice", f"section picture ({abi})", f"цветов в карточке ответа: {len(set(photo.getdata()))}")
     tap(work[0])
     time.sleep(3)
     check(wait_for(lambda: player()[1] == before[1] + 1, 30), "a shift is worked and saved")
