@@ -89,7 +89,7 @@ def ui(c,i,t,r,s,finish,sel):
   q('UPDATE life SET energy=min(100+home*10,energy+?) WHERE id=?',(en,i));q('INSERT OR REPLACE INTO rest383 VALUES(?,?)',(i,t));return out(f'Отдых завершён · до +{en} ⚡',view)
  if op in ('invite','close') and live and not mode:
   if op=='close':close();return out('Гостевые приглашения отозваны.',view)
-  if len(w)==3:return out('Гость на 24 часа · игровой #номер или ID ВК',ask='invite '+tag)
+  if len(w)==3:return out('Гость на 24 часа · #номер игрока',ask='invite '+tag)
   j=gm.resolve(c,w[3]);
   if i==j or not one('SELECT 1 FROM residents WHERE uid=?',j):return out('Нужен другой игрок.',view)
   q('INSERT OR REPLACE INTO guest383 VALUES(?,?,?)',(h,j,min(end,t+86400) if leased else t+86400));return out('Гость '+num(j)+' добавлен в список доступа.',view)

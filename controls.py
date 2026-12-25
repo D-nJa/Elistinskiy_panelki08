@@ -2,7 +2,6 @@ import region44
 import play43
 import key411
 import labor
-import vault
 import tuning
 import plates08 as plates
 import manage378 as gm
@@ -21,7 +20,7 @@ menus={
 'награды':['Бонус|Награда','Недельная награда','Задания|Достижения|Промокод'],
 'магазин':['Купить еду|Купить воду','Аптека|Инвентарь','Одежда|Телефоны','Питомцы|Кухня'],
 'аптека':['Пластырь|Купить аптечку','Лечиться|Магазин'],
-'транспорт':['Гараж|Автосалон|Рынок', 'Госномера|Тюнинг|Сервис', 'Такси|Курьер|Заезд'],
+'транспорт':['Гараж|Автосалон|Рынок', 'Тюнинг|Сервис', 'Такси|Курьер|Заезд'],
 'сервис':['Паспорт|АЗС|СТО','Мойка|Парковка|Покраска'],
 'покраска':['Сервис'],
 'экономика':['Банк|Финансы|Выписка', 'Предприятия|Мои фирмы|Прибыль', 'Базар 08|Бизнес-клуб|Доход'],
@@ -109,15 +108,14 @@ def kb(data,art=False):
 def catalog(q,i,cat,t,market=None):
  if cat in ('автосалон','лада','гараж'):
   own={x[0] for x in q('SELECT model FROM garage WHERE owner=?',(i,))}
-  tags=dict(q('SELECT m,code FROM reg08 JOIN cars ON vin=plate WHERE owner=?',(i,)))
-  return [(j,g.models[j],(plates.fmt(tags[j])+' • ' if j in tags else '')+f'{g.prices[j]} ₽ • +{g.bonus[j]} ₽/смену'+(' • в гараже' if j in own else ''),('выбрать ' if j in own else 'купить авто ')+str(j)) for j in (sorted(own) if cat=='гараж' else market if cat=='автосалон' and market is not None else range(1,15 if cat=='лада' else len(g.models)))]
+  return [(j,g.models[j],f'{g.prices[j]} ₽ • +{g.bonus[j]} ₽/смену'+(' • в гараже' if j in own else ''),('выбрать ' if j in own else 'купить авто ')+str(j)) for j in (sorted(own) if cat=='гараж' else market if cat=='автосалон' and market is not None else range(1,15 if cat=='лада' else len(g.models)))]
  if cat in ('одежда','телефоны','гардероб'):
   own=dict(q('SELECT item,worn FROM outfits WHERE uid=?',(i,)))
   return [(j+1,yard.items[j],f'{yard.prices[j]} ₽'+(' • выбрано' if own.get(j) else ' • куплено' if j in own else ''),('надеть ' if j in own else 'купить вещь ')+str(j+1)) for j in (sorted(own) if cat=='гардероб' else range(11) if cat=='одежда' else range(11,len(yard.items)))]
  if cat in ('предприятия','мои фирмы'):
   own={x[0] for x in q('SELECT k FROM firms WHERE uid=?',(i,))}
   return [(j+1,biz.names[j],f'{biz.cost[j]} ₽ • {biz.rate[j]} ₽/ч'+(' • открыто' if j in own else ''),'прибыль' if j in own else 'открыть '+str(j+1)) for j in range(10) if cat=='предприятия' or j in own]
- if cat=='рынок':return [(n,f'№{n} {g.models[m]}',f'{plates.fmt(code)} • {p} ₽ • {km} км • {h}% • {f} л'+tuning.details(q.__self__,vin),('снять лот ' if owner==i else 'купить лот ')+str(n)) for n,m,p,km,h,f,owner,code,vin in q('SELECT id,m,price,km,hp,fuel,owner,code,vin FROM lots JOIN cars USING(plate) JOIN reg08 ON vin=plate '+(market[0] if market else 'ORDER BY id DESC'),market[1] if market else ())]
+ if cat=='рынок':return [(n,f'№{n} {g.models[m]}',f'{p} ₽ • {km} км • {h}% • {f} л'+tuning.details(q.__self__,vin),('снять лот ' if owner==i else 'купить лот ')+str(n)) for n,m,p,km,h,f,owner,code,vin in q('SELECT id,m,price,km,hp,fuel,owner,code,vin FROM lots JOIN cars USING(plate) JOIN reg08 ON vin=plate '+(market[0] if market else 'ORDER BY id DESC'),market[1] if market else ())]
  if cat=='кухня':return [(j,x,f'{p} ₽ • энергия +{max(1,(a+b)//5)}',f'заказать {j}') for j,(x,p,a,b) in enumerate(elista.food,1)]
  if cat=='питомцы':return [(j,x,'300 ₽',f'взять {j}') for j,x in enumerate(yard.pets,1)]
  if cat=='карта':return [(j,x,town.services[j-1],f'идти {j}') for j,x in enumerate(town.areas,1)]
@@ -162,7 +160,6 @@ def dispatch(c,i,text,payload,t,game,raw=None):
  full415=False
  def finish(answer,buttons,screen,prompt=''):
   nonlocal trail
-  if screen=='админ' and gm.role(c,i)>=3 and any('Жалобы' in row for row in buttons):buttons.insert(1,[B('Установить номер','@reg admin'),B('Жильё','@flat admin')])
   if screen=='админ' and gm.role(c,i)>=3:
    for row in buttons:
     if row==['Бан','Разбан']:row.append(B('Базар','@bz mod 0'))
@@ -231,7 +228,6 @@ def dispatch(c,i,text,payload,t,game,raw=None):
  # Refresh needs and enforce account restrictions through the existing engine.
  import bank42
  bank42.settle(c,i,t)
- vault.settle(c,t)
  def info():return q('SELECT * FROM players JOIN life USING(id) JOIN residents ON players.id=residents.uid JOIN ledger ON players.id=ledger.uid JOIN member ON players.id=member.id WHERE players.id=?',(i,)).fetchone()
  import core401
  r=core401.quick(c,i,t,'карточка' if cmd=='профиль' else cmd)
@@ -335,9 +331,6 @@ def dispatch(c,i,text,payload,t,game,raw=None):
  if cmd=='недвижимость' or cmd.startswith('@flat '):
   import estate
   return estate.ui(c,i,t,r,cmd[6:] if cmd.startswith('@flat ') else 'home',finish,bool(selected))
- if cmd in ('госномера','номера','госномер') or cmd.startswith('@box '):return vault.ui(c,i,t,r,cmd[5:] if cmd.startswith('@box ') else 'home',finish,bool(selected))
- if cmd.startswith('@reg '):
-  return plates.ui(c,i,t,r,cmd[5:] if cmd.startswith('@reg ') else 'home',finish,bool(selected))
  if cmd=='дело' and current=='меню' and selected:
   return finish('Меню обновлено.',[row.split('|') for row in menus['меню']],'меню')
  if cmd.startswith('@mgr '):
@@ -359,12 +352,12 @@ def dispatch(c,i,text,payload,t,game,raw=None):
   _,who,amount=cmd.split();cmd=f'перевод {who} {amount}'
  elif cmd.startswith('перевод '):
   z=cmd.split();back=[['Банк','Меню']]
-  if len(z)!=3 or not re.fullmatch(r'#?[0-9]{1,12}',z[1]) or not re.fullmatch(r'[0-9]{1,12}',z[2]) or not int(z[2]):return finish('Пример: Перевод #2 500. Без # указывается ID ВК.',back,current)
+  if len(z)!=3 or not re.fullmatch(r'#?[0-9]{1,12}',z[1]) or not re.fullmatch(r'[0-9]{1,12}',z[2]) or not int(z[2]):return finish('Пример: Перевод #2 500.',back,current)
   col='num' if z[1].startswith('#') else 'uid';to=q('SELECT uid,num FROM residents WHERE '+col+'=?',(int(z[1].lstrip('#')),)).fetchone()
   if not to or to[0]==i:return finish('Нужен другой игрок. Для игрового номера укажи # перед числом.',back,current)
   v=int(z[2]);who,num=to
   if v>r['bank']:return finish('Недостаточно денег на счёте.',back,current)
-  return finish(f'🏦 Перевод со счёта\nПолучатель: #{num} · VK {who}\nСумма: {rub(v)}\nОстанется: {rub(r["bank"]-v)}',[[B('Подтвердить',f'@transfer450 {who} {v}',current),B('Отмена','банк')],['Меню']],current)
+  return finish(f'🏦 Перевод со счёта\nПолучатель: #{num}\nСумма: {rub(v)}\nОстанется: {rub(r["bank"]-v)}',[[B('Подтвердить',f'@transfer450 {who} {v}',current),B('Отмена','банк')],['Меню']],current)
  if cmd=='версия':
   from release450 import VERSION
   return finish('🏙 Элистинские панельки · '+VERSION+'\nАвтомобильная Элиста · Автопарк и Сервис+',[['Меню']],'ещё')
@@ -450,7 +443,7 @@ def dispatch(c,i,text,payload,t,game,raw=None):
     if cat=='гараж':
      v527=q('select * from cars where owner=? and m=?',(i,n)).fetchone()
      if v527:
-      detail=plates.display(c,v527['plate'])+f"\n⛽ {v527['fuel']}/50 л · состояние {v527['hp']}%\n🛣 {v527['km']} км · +{g.bonus[n]} ₽/смену"
+      detail=f"\n⛽ {v527['fuel']}/50 л · состояние {v527['hp']}%\n🛣 {v527['km']} км · +{g.bonus[n]} ₽/смену"
       if r['car']==100+n:
        detail+='\n✓ Активная машина';buttons.append(['Сервис+','Тюнинг'])
     if cat=='заявки':buttons.append([B('Отклонить',f'отклонить {n}',cat)])
@@ -580,7 +573,8 @@ def dispatch(c,i,text,payload,t,game,raw=None):
 def brand381(j):
  x=g.label(j).split()[0].split('-')[0]
  if x in ('Лада','LADA'):return 'LADA'
- return x if x in 'Toyota BMW Mercedes Audi Lexus Nissan Honda Kia Hyundai Volkswagen Renault УАЗ ГАЗ'.split() else 'Другие'
+ import cars90
+ return cars90.brand(g.models[j])
 
 brand_ids44={}
 for j44 in range(1,len(g.models)):brand_ids44.setdefault(brand381(j44),[]).append(j44)

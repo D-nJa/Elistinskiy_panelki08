@@ -38,9 +38,9 @@ def ui(c,i,t,r,s,finish,selected,raw):
  if op=='home':
   text='📱 '+yard.items[device[0]]+' · '+stamp(t)[6:]+' МСК\nИгровой номер: '+fmt(z['tel'])
   if z['alerts']:text+='\n'+alerts()
-  return finish(text,[[B('Контакты','friends 0'),B('Диалоги','chats 0'),B('Найти','find')],[B('Заявки','requests 0'),B('Лента','feed 0'),B('Мой номер','sim')],[B('Приложения','apps'),'Базар 08',B('Настройки','prefs')],['Общение','Меню']],'сообщество')
- if op=='apps':return out('Приложения',[['Банк','Работа','Карта'],['Транспорт','Такси','Недвижимость'],['Телефоны','Гардероб','Почта']])
- if op=='prefs':return out('Уведомления на экране телефона: '+('да' if z['alerts'] else 'нет')+'\nСообщения: '+('только друзья' if z['private'] else 'все игроки')+'\nЧёрный список действует внутри телефона.',[[B('Скрыть счётчики' if z['alerts'] else 'Показать счётчики','alerts'),B('Открыть входящие' if z['private'] else 'Только друзья','private')],[B('Чёрный список','blocked 0')],['Настройки','Поддержка']])
+  return finish(text,[[B('Контакты','friends 0'),B('Диалоги','chats 0'),B('Найти','find')],[B('Заявки','requests 0'),B('Лента','feed 0'),B('Мой номер','sim')],[B('Закладки','apps'),'Базар 08',B('Настройки','prefs')],['Общение','Меню']],'сообщество')
+ if op=='apps':return out('Закладки',[['Банк','Работа','Карта'],['Транспорт','Такси','Недвижимость'],['Телефоны','Гардероб','Почта']])
+ if op=='prefs':return out('Писк в кармане: '+('да' if z['alerts'] else 'нет')+'\nСообщения: '+('только друзья' if z['private'] else 'все игроки')+'\nЧёрный список действует внутри телефона.',[[B('Скрыть счётчики' if z['alerts'] else 'Показать счётчики','alerts'),B('Открыть входящие' if z['private'] else 'Только друзья','private')],[B('Чёрный список','blocked 0')],['Настройки','Поддержка']])
  if op in ('alerts','private') and selected:q(f'UPDATE sim391 SET {op}=1-{op} WHERE uid=?',(i,));return out('Сохранено.',[[B('Настройки','prefs')]])
  if op=='sim':
   free=[x for x in special if not one('SELECT 1 FROM sim391 WHERE tel=?',x)]
@@ -71,8 +71,8 @@ def ui(c,i,t,r,s,finish,selected,raw):
  if op in ('feed','following','post','publish','comment','reply','like','remove','thread'):
   if op in ('feed','following'):
    page=int(w[1]);extra=' AND author IN (SELECT b FROM follow391 WHERE a=?)' if op=='following' else '';data,nav=pages("SELECT id,author,body FROM feed391 WHERE parent=0"+extra+" AND author NOT IN (SELECT b FROM link391 WHERE a=? AND kind='block' UNION SELECT a FROM link391 WHERE b=? AND kind='block') ORDER BY id DESC",(i,i,i) if extra else (i,i),op,page)
-   return out('📰 Элиста онлайн · публичная лента\n\n'+('\n\n'.join(f'№{n} · {name(j)}\n{body}' for n,j,body in data) or 'Пока нет записей.'),[[B('Создать запись','post'),B('Подписки','subs 0')],[B('Все записи','feed 0') if extra else B('Только подписки','following 0')]]+rows([B('№'+str(n),f'thread {n} 0') for n,j,_ in data])+nav)
-  if op=='post':return out('Публичная запись · до 250 символов',ask='publish')
+   return out('📰 Элиста · доска объявлений\n\n'+('\n\n'.join(f'№{n} · {name(j)}\n{body}' for n,j,body in data) or 'Пока нет записей.'),[[B('Создать запись','post'),B('Подписки','subs 0')],[B('Все записи','feed 0') if extra else B('Только подписки','following 0')]]+rows([B('№'+str(n),f'thread {n} 0') for n,j,_ in data])+nav)
+  if op=='post':return out('Объявление · до 250 символов',ask='publish')
   if op=='publish':
    if not raw or len(raw)>250:return out('Нужно от 1 до 250 символов.',ask='publish')
    if one('SELECT 1 FROM feed391 WHERE author=? AND parent=0 AND ts>?',i,t-60):return out('Одна запись в минуту.')

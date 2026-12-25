@@ -46,7 +46,7 @@ def story(c,i,t,r,cmd,finish):
   return out('🗺 Районы недели · Двор : Тень\n'+('\n'.join(lines) or 'Пока нет решений.')+'\nУчитывается место персонажа в момент выбора.',[[B('К истории','home')]])
  if cmd=='rank':
   a1=q('select path,count(*) from story500 where d between ? and ? group by path',(w,d));z=dict(a1);top=q("select crew,count(*) from story500 where d between ? and ? and crew<>'' group by crew order by count(*) desc,crew limit 5",(w,d));return out(f'🏆 Влияние за неделю\nДвор: {z.get(0,0)} · Тень: {z.get(1,0)}\n\nОрганизации · решения\n'+('\n'.join(f'{j}. {x} · {y}' for j,(x,y) in enumerate(top,1)) or 'Пока нет участников.')+'\nНовый цикл в понедельник.',[[B('К истории','home')]])
- if cmd=='log':return out('📓 Мои решения\n'+('\n'.join(plots[k-w][0]+' · '+plots[k-w][3+v] for k,v in week) or 'Пока нет решений.'),[[B('К истории','home')]])
+ if cmd=='log':return out('📓 Мои решения\n'+('\n'.join(plots[k-w][0]+' · '+plots[k-w][2+v] for k,v in week) or 'Пока нет решений.'),[[B('К истории','home')]])
  if len(op)==3 and op[0]=='pick' and op[1]==str(d) and op[2] in ('0','1') and r['jail']<=t:
   p=int(op[2]);field=('rep','shadow')[p]
   if q('insert or ignore into story500 values(?,?,?,?,?)',(i,d,p,r['crew'] or '',r['area'])).rowcount:

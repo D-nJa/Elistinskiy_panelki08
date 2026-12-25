@@ -1,5 +1,5 @@
 import plates08 as reg
-parts=[('Диски','Штамповка','Литьё','Ковка',2500,12),('Подвеска','Пружины','Койловеры','Пневма',4200,16),('Обвес','Губа','Спорт','Широкий кузов',3500,16),('Салон','Велюр','Кожа','Алькантара',3000,14),('Свет','Контур','Неон','RGB',1500,9),('Винил','Полосы','Графика','Степь 08',1800,10),('Тонировка','Лёгкая','Градиент','Атермальная',1200,7),('Спойлер','Лип','Дактейл','Карбон',2000,10),('Динамики','Урал','JBL','Pride',2500,12),('Сабвуфер','Урал','Pride','Deaf Bonce',4500,18),('Усилитель','Pioneer','Alpine','Pride',3200,15),('Магнитола','Pioneer','JBL','Alpine',1800,10),('Мотор','Уровень 1','Уровень 2','Уровень 3',8000,25),('Трансмиссия','Уровень 1','Уровень 2','Уровень 3',5500,20)]
+parts=[('Диски','Колпаки','Литьё с разборки','Ковка',2500,12),('Подвеска','Проставки','Пружины от «Волги»','Занижение',4200,16),('Кузов','Мухобойка','Кенгурятник','Обвес по месту',3500,16),('Салон','Чехлы','Велюр','Карпет',3000,14),('Свет','Противотуманки','Люстра','Ксенон',1500,9),('Наклейки','Полосы','Аэрография','Дракон на капоте',1800,10),('Тонировка','Лёгкая','Глухая','Зеркальная',1200,7),('Спойлер','Накладка на багажник','Прямой','Двойной',2000,10),('Магнитола','Кассетник','Съёмная панель','CD-плеер',1800,10),('Усилитель','Усилитель','Два канала','Мост',3200,15),('Сабвуфер','Корпус','Фазоинвертор','Два динамика',4500,18),('Проводка','Штатная','Медь','Конденсатор',2500,12),('Выхлоп','Резонатор','Прямоток','Двойной выхлоп',8000,25),('Мотор','Солекс','Расточка','Турбина с разборки',5500,20)]
 groups={'Стиль':range(8),'Автозвук':range(8,12),'Динамика':range(12,14)}
 def install(c):
  c.executescript('''CREATE TABLE IF NOT EXISTS tune381(vin INTEGER,slot INTEGER,lvl INTEGER NOT NULL CHECK(lvl BETWEEN 1 AND 3),PRIMARY KEY(vin,slot));
@@ -22,15 +22,15 @@ def ui(c,i,t,r,s,finish,selected):
  home=btn('В ателье','home')
  if op=='top':
   weights='CASE slot '+ ' '.join(f'WHEN {idx} THEN {v[-1]}' for idx,v in enumerate(parts))+' ELSE 0 END'
-  sort='sound DESC,prestige DESC,code' if len(w)>1 else 'prestige DESC,code'
-  sql=f"SELECT SUM(lvl*({weights})) prestige,SUM(CASE WHEN slot BETWEEN 8 AND 11 THEN lvl ELSE 0 END) sound,m,code,num FROM tune381 JOIN cars ON plate=vin JOIN reg08 USING(vin) JOIN residents ON uid=owner GROUP BY vin ORDER BY {sort} LIMIT 10"
-  ranks=[(pt,au,g.label(m),code,num) for pt,au,m,code,num in q(sql)]
+  sort='sound DESC,prestige DESC,num' if len(w)>1 else 'prestige DESC,num'
+  sql=f"SELECT SUM(lvl*({weights})) prestige,SUM(CASE WHEN slot BETWEEN 8 AND 11 THEN lvl ELSE 0 END) sound,m,vin,num FROM tune381 JOIN cars ON plate=vin JOIN residents ON uid=owner GROUP BY vin ORDER BY {sort} LIMIT 10"
+  ranks=[(pt,au,g.label(m),vin,num) for pt,au,m,vin,num in q(sql)]
   sound=len(w)>1;lines=['🔊 Топ автозвука' if sound else '💎 Топ престижа']
-  for j,(p,a,name,code,num) in enumerate(sorted((x for x in ranks if not sound or x[1]),key=lambda x:(-x[int(sound)],-x[0],x[3]))[:10],1):lines.append(f'{j}. {name} · #{num}\n{reg.fmt(code)} · '+(f'{a}/12' if sound else f'{p} очк.'))
+  for j,(p,a,name,vin,num) in enumerate(sorted((x for x in ranks if not sound or x[1]),key=lambda x:(-x[int(sound)],-x[0],x[3]))[:10],1):lines.append(f'{j}. {name} · #{num}\n'+(f'{a}/12' if sound else f'{p} очк.'))
   return out('\n\n'.join(lines) if len(lines)>1 else lines[0]+'\nПока нет участников.',[[btn('Топ престижа','top'),btn('Топ звука','top audio')],[home]])
  v=reg.car(c,i,m)
  if not v:return out('В ателье нужна активная машина.',[['Гараж','Автосалон'],[btn('Рейтинг авто','top')]])
- vin=v['plate'];a=levels(c,vin);p,sound,b=stats(a);title='🚘 '+g.label(m)+' · '+reg.fmt(v['code']);cash='Наличные: '+reg.rub(r['cash'])
+ vin=v['plate'];a=levels(c,vin);p,sound,b=stats(a);title='🚘 '+g.label(m);cash='Наличные: '+reg.rub(r['cash'])
  if op=='home':return out(f'{title}\n💎 Престиж: {p}\n🔊 Автозвук: {sound}/12\n🏁 Бонус заезда: +{b} ₽\n{cash}',[[btn(x,'group '+str(j)) for j,x in enumerate(groups)],[btn('Моя сборка','list'),btn('Рейтинг авто','top')],['Паспорт','Гараж']])
  if op=='list':return out(title+(details(c,vin,True) or '\nЗаводская комплектация.'),[[home]])
  if v['lot'] or r['jail']>t:return out('Машина выставлена на продажу.' if v['lot'] else 'Во время ареста установка недоступна.',[[home]])

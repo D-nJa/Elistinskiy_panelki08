@@ -1,7 +1,10 @@
 """Smoke test for the source game running with no VK token or network."""
+import random
 import tempfile
 import unittest
+from pathlib import Path
 
+import updater
 from offline_engine import OfflineGame
 
 
@@ -32,6 +35,383 @@ class OfflineGameSmokeTest(unittest.TestCase):
             self.assertNotIn(f"Наличные: {before} ₽", screen["text"])
             game.close()
 
+    def test_answers_are_styled_for_the_player(self):
+        with tempfile.TemporaryDirectory() as save_dir:
+            game = OfflineGame(save_dir)
+            menu = game.start()
+            self.assertIn("❤️ 100%", menu["text"])
+            self.assertNotIn("За 5 минут", menu["text"])
+            self.assertIn("👤 Житель\n", click(game, menu, "Профиль")["text"])
+            game.close()
+
+    def test_story_log_shows_the_chosen_option(self):
+        for option in (0, 1):
+            with self.subTest(option=option), tempfile.TemporaryDirectory() as save_dir:
+                game = OfflineGame(save_dir)
+                screen = click(game, click(game, game.start(), "Улицы"), "Тени Элисты")
+                chosen = screen["buttons"][option][0]["label"]
+                screen = click(game, screen, chosen)
+                # key411 ставит значок ✅/❌ на кнопку, а в журнал пишет те же слова без значка.
+                words = chosen.split(" ", 1)[-1] if chosen[:1] in "✅❌" else chosen
+                self.assertIn(words, click(game, screen, "Мой путь")["text"])
+                game.close()
+
+    def test_weather_and_pictures(self):
+        """The screen tells the app which sky to draw and which picture to show."""
+        with tempfile.TemporaryDirectory() as save_dir, tempfile.TemporaryDirectory() as pictures:
+            Path(pictures, "city.jpg").write_bytes(b"\xff\xd8\xff\xd9")  # only the name matters here
+            game = OfflineGame(save_dir, pictures=pictures)
+            screen = game.start()
+            self.assertIn(screen["weather"]["period"], ("morning", "day", "evening", "night"))
+            self.assertIn("\u00b0C", screen["weather"]["sky"])
+            self.assertTrue(screen["picture"].endswith("city.jpg"))
+            self.assertIsNone(game.send("помощь")["picture"])  # a screen without a file shows none
+            game.close()
+
+    def test_random_play(self):
+        """No screen fails, and none of them talks about VK."""
+        with tempfile.TemporaryDirectory() as save_dir:
+            game = OfflineGame(save_dir)
+            screen = game.start()
+            choice = random.Random(1).choice
+            for _ in range(2000):
+                item = choice([item for row in screen["buttons"] for item in row])
+                screen = game.send(item["label"].lower(), item.get("payload"))
+                self.assertNotRegex(screen["text"], r"\b(ВК|VK)\b")
+            game.close()
+
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NinetiesTest(unittest.TestCase):
+    """The catalogue of the nineties and the pictures that go with it."""
+
+    def test_fifty_cars_of_the_nineties(self):
+        import cars90
+        import garage
+        self.assertEqual(len(garage.models), 51)          # «Пешком» and fifty cars
+        self.assertEqual(garage.models[0], "Пешком")
+        self.assertEqual(len(set(garage.models)), 51)
+        self.assertEqual(len(cars90.CARS), 50)
+        # Prices grow with the car and none of them is a modern supercar.
+        self.assertTrue(all(5000 <= price <= 250000 for _, price in cars90.CARS))
+        prices = [price for _, price in cars90.CARS]
+        self.assertEqual(min(prices), 7000)          # «Запорожец»
+        self.assertGreaterEqual(max(prices), 150000)   # W124
+        brands = {cars90.brand(name) for name in garage.models[1:]}
+        self.assertIn("ВАЗ", brands)
+        self.assertIn("Москвич", brands)
+        self.assertIn("Mercedes", brands)
+        self.assertEqual(garage.label(0), "Пешком")
+        self.assertEqual(garage.label(4), "ВАЗ 2106 «шестёрка»")
+
+    def test_no_modern_things_left(self):
+        import pathlib
+        words = ("iPhone", "Redmi", "Realme", "Galaxy Ultra", "Pixel Pro", "AirPods", "смартфон")
+        sources = [p for p in pathlib.Path(__file__).parent.glob("*.py") if p.name != pathlib.Path(__file__).name]
+        for path in sources:
+            text = path.read_text(encoding="utf-8")
+            for word in words:
+                self.assertNotIn(word, text, f"{word} in {path.name}")
+
+    def test_tuning_is_soviet(self):
+        import tuning
+        names = {name for part in tuning.parts for name in part[1:4]}
+        self.assertIn("Колпаки", names)
+        self.assertIn("Кенгурятник", names)
+        self.assertIn("Прямоток", names)
+        for modern in ("Алькантара", "Пневма", "RGB", "Атермальная", "Карбон", "Pride"):
+            self.assertNotIn(modern, names)
+
+    def test_elista_pictures_exist(self):
+        import pathlib
+        folder = pathlib.Path(__file__).with_name("pictures")
+        # No Pillow here: the CI installs it later, so the pictures are checked by their heads.
+        for name, magic in (("elista_bg.jpg", b"\xff\xd8"), ("elista_sky.png", b"\x89PNG"),
+                            ("scene_day.jpg", b"\xff\xd8"), ("scene_evening.jpg", b"\xff\xd8"),
+                            ("scene_night.jpg", b"\xff\xd8")):
+            path = folder / name
+            self.assertTrue(path.exists(), name)
+            self.assertTrue(path.read_bytes()[:2] == magic or path.read_bytes()[:4] == magic, name)
+        # Every model of the catalogue has a picture of its own, and it is small.
+        import garage
+        for number in range(1, len(garage.models)):
+            path = folder / f"car{number}.jpg"
+            self.assertTrue(path.exists(), f"нет картинки car{number}.jpg ({garage.label(number)})")
+            self.assertLess(path.stat().st_size, 90_000, path.name)
+        self.assertLess((folder / "elista_bg.jpg").stat().st_size, 120_000)
+
+    def test_the_scene_survives_an_empty_forecast(self):
+        """The scene starts before the game says a word: an empty forecast must not crash."""
+        source = (Path(__file__).with_name("winter.py")).read_text(encoding="utf-8")
+        self.assertIn("weather = weather or {}", source)   # the scene starts with no forecast at all
+        self.assertNotIn(".split()[-1]", source)          # the line that crashed the app once
+        for name in ("scene_day.jpg", "scene_evening.jpg", "scene_night.jpg"):
+            self.assertIn(name, source)
+        # And the same line, copied as it is, works for every shape of the answer.
+        namespace = {}
+        exec("def name(weather):\n"
+             "    words = (weather.get('name') or '').split()\n"
+             "    return words[-1] if words else ''\n", namespace)
+        self.assertEqual(namespace["name"]({}), "")
+        self.assertEqual(namespace["name"]({"name": "🌇 Вечер"}), "Вечер")
+
+    def test_cars_have_pictures_on_their_screens(self):
+        """The dealer card, the garage and the tuning shop show the car of the moment."""
+        with tempfile.TemporaryDirectory() as save_dir:
+            game = OfflineGame(save_dir)
+            game.send("меню")
+            game.db.execute("UPDATE players SET cash=200000 WHERE id=1")
+            game.db.commit()
+            self.assertTrue(game.send("автосалон")["picture"].endswith("car1.jpg"))
+            game.send("купить авто 12")
+            game.send("подтвердить")
+            for command in ("гараж", "моя машина", "тюнинг"):
+                self.assertTrue(game.send(command)["picture"].endswith("car12.jpg"), command)
+            game.close()
+
+    def test_the_screen_is_styled_not_dumped(self):
+        """The answer gets a title, the money shines gold, the state goes to the chips."""
+        import pretty
+        text = "Элистинские панельки\nВечер · 17:03 · 22.12\n5 000 ₽\n100%  100/100\nСнег · -4°C"
+        values, rest = pretty.chips(text)
+        self.assertIn(("5 000 ₽", "money"), values)
+        self.assertNotIn("5 000 ₽", rest)
+        markup = pretty.format_answer(rest)
+        self.assertIn("[size=19sp]", markup)         # заголовок вкладки крупнее основного текста
+        self.assertIn("[color=F5C45A]", markup)     # заголовок золотом, как акцент интерфейса
+        self.assertIn("[color=93A3BF]", markup)     # строка состояния — холодная подпись
+        self.assertNotIn("5 000 ₽", markup)
+        # Buttons go two in a row, and a screen with one button keeps it wide.
+        self.assertEqual([len(row) for row in pretty.rows_for([1, 2, 3, 4, 5])], [3, 2])
+        self.assertEqual(pretty.rows_for(["Меню"]), [["Меню"]])
+        # Время и число для верхней панели берутся из строки состояния.
+        self.assertEqual(pretty.moment("Вечер · 20:15 · 23.12"),
+                         {"time": "20:15", "day": "23", "place": ""})
+        self.assertEqual(pretty.moment(""), {"time": "", "day": "", "place": ""})
+        self.assertEqual(pretty.moment("📍 1-й микрорайон")["place"], "1-й микрорайон")
+        # Nothing of the engine text can break the markup.
+        self.assertIn("&bl;", pretty.format_answer("Встреча [id1|Петя] в 18:00"))
+
+    def test_graphics_instructions_have_no_xy(self):
+        """An Ellipse or a Rectangle has .pos, not .x/.y: the emulator crashed on that once."""
+        names = ("glow", "low", "high", "mask", "frame", "shadow", "fill", "track", "band")
+        for path in ("winter.py", "main.py"):
+            source = (Path(__file__).with_name(path)).read_text(encoding="utf-8")
+            for name in names:
+                self.assertNotIn(f"self.{name}.x", source, f"{path}: self.{name}.x")
+                self.assertNotIn(f"self.{name}.y", source, f"{path}: self.{name}.y")
+
+    def test_the_palette_keeps_buttons_apart_from_cards(self):
+        """The emulator finds buttons by colour: they must not look like the cards."""
+        import ast
+        source = (Path(__file__).with_name("main.py")).read_text(encoding="utf-8")
+        table = None
+        for node in ast.parse(source).body:
+            if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "COLOURS":
+                table = ast.literal_eval(node.value)
+        self.assertIsNotNone(table)
+        self.assertNotEqual(table["paper_dark"], table["paper"])
+        self.assertNotIn(table["stamp"], (table["paper"], table["paper_dark"], table["rust"]))
+        # Плашки состояния не того же цвета, что кнопки: эмулятор ищет кнопки по цвету.
+        self.assertNotEqual(table["chip"], table["paper_dark"])
+        for name in ("paper", "paper_dark", "stamp", "ink", "rust", "gold", "teal"):
+            self.assertRegex(table[name], r"^#[0-9A-F]{6}$")
+
+    def test_the_screen_is_built_before_the_system_bars_are_measured(self):
+        """Панели создаются до замера строки состояния, иначе верх уезжает под неё."""
+        source = (Path(__file__).with_name("main.py")).read_text(encoding="utf-8")
+        build = source.split("def build(self)", 1)[1]
+        self.assertLess(build.index("self.top = TopBar()"), build.index("self.fit_system_bars()"))
+        self.assertLess(build.index("self.stats = PlayerCard()"), build.index("self.fit_system_bars()"))
+
+    def test_the_answer_is_never_faded_out_forever(self):
+        """Экран гас в ноль и не возвращался: карточка ответа пропадала совсем."""
+        source = (Path(__file__).with_name("main.py")).read_text(encoding="utf-8")
+        self.assertNotIn("self.answer.opacity = 0", source)
+        self.assertIn("Animation(opacity=1", source)
+
+    def test_every_used_widget_is_imported(self):
+        """Имя из Kivy, которое забыли импортировать, валит приложение на старте."""
+        import re
+        source = (Path(__file__).with_name("main.py")).read_text(encoding="utf-8")
+        imports = "\n".join(line for line in source.splitlines()
+                            if line.startswith(("from kivy", "import kivy")))
+        for name in ("Widget", "Label", "Button", "TextInput", "ScrollView", "GridLayout",
+                     "BoxLayout", "FloatLayout", "StencilView", "Image", "Animation", "Clock",
+                     "NumericProperty", "Color", "Line", "Rectangle", "RoundedRectangle"):
+            if re.search(rf"\b{name}\b", source):
+                self.assertIn(name, imports, f"main.py использует {name}, но не импортирует")
+
+
+class InterfaceTest(unittest.TestCase):
+    """Экраны 1.2: настройки сверху, отправка команды, профиль и картинки разделов."""
+
+    def read(self, name):
+        return (Path(__file__).with_name(name)).read_text(encoding="utf-8")
+
+    def test_the_send_button_is_connected(self):
+        """Стрелка отправки была нарисована, но ни к чему не привязана."""
+        source = self.read("main.py")
+        self.assertIn("self.send_btn.bind(on_press", source)
+        self.assertIn("self.send_btn.bind(on_release=lambda *_: self.send_typed())", source)
+        self.assertIn("def send_typed(self)", source)
+
+    def test_the_gear_opens_the_settings(self):
+        """Шестерёнка сверху — единственная кнопка настроек, и она работает."""
+        source = self.read("main.py")
+        self.assertIn("self.top.gear.bind(on_release=self.open_settings)", source)
+        self.assertIn("class SettingsOverlay(Sheet)", source)
+        self.assertIn("SettingsOverlay(self.settings, on_change=self.apply_setting", source)
+        # Экранный ярлык движка убирается из списка кнопок, чтобы не было двух настроек.
+        self.assertIn("ENGINE_SETTINGS.search(item[\"label\"])", source)
+        self.assertNotIn("def open_settings(self, *_):\n        \"\"\"Шестерёнка в верхней панели открывает настройки, если они есть",
+                         source)
+
+    def test_settings_hold_graphics_weather_and_profile(self):
+        source = self.read("main.py")
+        for piece in ("def apply_setting", "set_effects(value)", "show_hint(title,",
+                      "on_profile=self.open_profile", "on_code=self.open_admin",
+                      "class ProfileOverlay(Sheet)", "def apply_profile"):
+            self.assertIn(piece, source, piece)
+        # Картинка профиля подменяется по полу игрока, а не остаётся одной на всех.
+        self.assertIn('self.game.pictures["profile"] = PIECES / self.settings.avatar()', source)
+
+    def test_the_weather_effects_can_be_switched_off(self):
+        source = self.read("winter.py")
+        self.assertIn("def set_effects(self, on)", source)
+        self.assertIn("if not self.effects:", source)
+        # Эффекты живые: порывы ветра, мерцание звёзд и вспышка молнии.
+        for piece in ("self.gust", "self.star_colours", "self.flash_alpha"):
+            self.assertIn(piece, source, piece)
+
+    def test_the_profile_is_created_by_gender_and_age(self):
+        import profile_store
+        with tempfile.TemporaryDirectory() as folder:
+            settings = profile_store.Settings(folder)
+            self.assertFalse(settings.ready)                 # пол ещё не выбран
+            self.assertEqual(settings.who(), "")
+            self.assertTrue(settings.graphics and settings.weather)
+            settings.choose(profile_store.FEMALE, 31)
+            self.assertTrue(settings.ready)
+            self.assertEqual(settings.gender, profile_store.FEMALE)
+            self.assertEqual(settings.face(), "female_face.jpg")   # своё фото по полу
+            self.assertIn("ЖЕНЩИНА", settings.who())
+            self.assertIn("31", settings.who())
+            settings.choose(profile_store.FEMALE, 99)        # возраст не уезжает за границы
+            self.assertEqual(settings.age, profile_store.MAX_AGE)
+            # Настройки переживают перезапуск игры.
+            again = profile_store.Settings(folder)
+            self.assertEqual(again.gender, profile_store.FEMALE)
+            self.assertEqual(again.age, profile_store.MAX_AGE)
+            self.assertFalse(again.toggle("graphics"))
+            self.assertFalse(profile_store.Settings(folder).graphics)
+            self.assertTrue(again.toggle("weather") is False)
+            # Битый файл — это настройки по умолчанию, а не упавшая игра.
+            Path(folder, "settings.json").write_text("{мусор", encoding="utf-8")
+            self.assertTrue(profile_store.Settings(folder).ready is False)
+
+    def test_the_secret_code_is_exactly_37473(self):
+        import profile_store
+        self.assertEqual(profile_store.SECRET_CODE, "37473")
+        self.assertTrue(profile_store.code_ok("37473"))
+        self.assertTrue(profile_store.code_ok(" 37473 "))
+        self.assertFalse(profile_store.code_ok("3747"))
+        self.assertFalse(profile_store.code_ok("374730"))
+        self.assertFalse(profile_store.code_ok(""))
+        source = self.read("main.py")
+        # Код открывает панель администратора игры, а не что-то ещё.
+        self.assertIn("def open_admin", source)
+        self.assertIn('UPDATE member SET role=5 WHERE id=?', source)
+        self.assertIn('self.play("админ")', source)
+
+    def test_years_in_words(self):
+        import profile_store
+        self.assertEqual(profile_store.years(24), "года")
+        self.assertEqual(profile_store.years(31), "год")
+        self.assertEqual(profile_store.years(45), "лет")
+        self.assertEqual(profile_store.years(11), "лет")
+        self.assertEqual(profile_store.years(22), "года")
+
+    def test_health_and_energy_are_measured_separately(self):
+        """В одной строке движка стоят оба показателя: «100%» и «90/100»."""
+        import pretty
+        values, rest = pretty.chips("❤️ 100%   ⚡ 90/100")
+        self.assertEqual(values, [("❤️ 100%", "health"), ("⚡ 90/100", "energy")])
+        self.assertEqual(rest, "")
+        # Доля для полоски берётся из того же числа, что и подпись.
+        source = self.read("main.py")
+        self.assertIn("value = found.group(0).replace", source)
+        self.assertIn("self.bar.show(value or text)", source)
+
+    def test_every_section_has_its_picture(self):
+        """Картинки разделов: банк, работа, больница, улицы и остальные."""
+        import pathlib
+        folder = pathlib.Path(__file__).with_name("pictures")
+        for name in ("bank", "work", "hospital", "shop", "farm", "steppe", "hall", "business",
+                     "crew", "market", "ratings", "money", "apartment", "streets", "fuel",
+                     "dealer", "garage", "service", "phone", "settings",
+                     "male", "female", "male_face", "female_face", "profile"):
+            path = folder / f"{name}.jpg"
+            self.assertTrue(path.exists(), f"нет картинки {name}.jpg")
+            self.assertEqual(path.read_bytes()[:2], b"\xff\xd8", name)
+            self.assertLess(path.stat().st_size, 400_000, name)
+
+    def test_the_sections_show_their_pictures(self):
+        """Улицы, АЗС и остальные экраны сообщают приложению свою картинку."""
+        with tempfile.TemporaryDirectory() as save_dir:
+            game = OfflineGame(save_dir)
+            game.send("меню")
+            for command, name in (("улицы", "streets.jpg"), ("банк", "bank.jpg"),
+                                  ("работа", "work.jpg"), ("больница", "hospital.jpg"),
+                                  ("магазин", "shop.jpg"), ("ферма", "farm.jpg"),
+                                  ("деньги", "money.jpg"), ("топ", "ratings.jpg"),
+                                  ("телефон", "phone.jpg"), ("азс", "fuel.jpg"),
+                                  ("бренды", "dealer.jpg"), ("сервис", "garage.jpg")):
+                picture = game.send(command)["picture"]
+                self.assertTrue(picture and picture.endswith(name), command)
+            game.close()
+
+
+class UpdateTest(unittest.TestCase):
+    """Обновления: версия сравнивается числами, а окно не ломает игру."""
+
+    def test_versions_compare_by_numbers(self):
+        self.assertTrue(updater.is_newer("1.2", "1.1"))
+        self.assertTrue(updater.is_newer("1.10", "1.9"))
+        self.assertTrue(updater.is_newer("2", "1.99"))
+        self.assertFalse(updater.is_newer("1.1", "1.1"))
+        self.assertFalse(updater.is_newer("1.0", "1.1.9"))
+        self.assertFalse(updater.is_newer("", "1.0"))
+
+    def test_a_broken_manifest_means_no_update(self):
+        self.assertIsNone(updater.manifest("не json вовсе"))
+        self.assertIsNone(updater.manifest("{}"))
+        self.assertIsNone(updater.manifest("[1, 2, 3]"))
+        self.assertIsNone(updater.manifest('{"version": "скоро"}'))
+        found = updater.manifest('{"version": "1.4", "notes": "что нового"}')
+        self.assertEqual(found["version"], "1.4")
+        self.assertEqual(found["notes"], "что нового")
+
+    def test_the_version_file_matches_the_code(self):
+        """version.json и updater.VERSION правятся вместе, иначе игроки не увидят обновление."""
+        import json
+        data = json.loads((Path(__file__).with_name("version.json")).read_text(encoding="utf-8"))
+        self.assertEqual(data["version"], updater.VERSION)
+        self.assertTrue(data["notes"].strip())
+        self.assertIn("releases/latest/download", data["url"])
+
+    def test_the_game_asks_the_server_and_shows_the_window(self):
+        source = (Path(__file__).with_name("main.py")).read_text(encoding="utf-8")
+        self.assertIn("updater.check(updater.VERSION)", source)   # спрашиваем сервер
+        self.assertIn("Clock.schedule_once(self.check_updates", source)
+        self.assertIn("class UpdateOverlay", source)              # окно обновления
+        self.assertIn("updater.link(found)", source)              # кнопка «Скачать»
+        # Проверка идёт в фоне: интерфейс не ждёт сеть.
+        self.assertIn("threading.Thread(target=self.ask_for_update", source)
+
+    def test_the_app_may_reach_the_network(self):
+        spec = (Path(__file__).with_name("buildozer.spec")).read_text(encoding="utf-8")
+        self.assertIn("android.permissions = INTERNET", spec)

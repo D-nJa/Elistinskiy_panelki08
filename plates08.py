@@ -82,7 +82,7 @@ def ui(c,i,t,r,cmd,finish,selected):
  if not admin and (j!=i or m!=r['car']-100):return show('Изменилась активная машина.')
  if not v or v['plate']!=vin or v['code']!=old:return show('Данные машины изменились.')
  if v['lot']:return show('Машина выставлена на продажу.')
- title=f'{g.label(m)}\nВладелец: VK {j}\nСейчас: {fmt(old)}';prompt=f'manual {j} {m} {vin} {old}'
+ title=f'{g.label(m)}\nВладелец: #{q("SELECT num FROM residents WHERE uid=?",(j,)).fetchone()[0]}\nСейчас: {fmt(old)}';prompt=f'manual {j} {m} {vin} {old}'
  if step=='input':return show(title+'\n\nНовый номер • пример М123КЕ 08',[[B('Отмена','admin')]],prompt)
  code=parse(''.join(w[5:]))
  if not code:return show('Неверный формат. Пример: М123КЕ 08',prompt=prompt if admin else '')

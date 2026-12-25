@@ -50,7 +50,7 @@ def ui(c,i,t,r,s,finish):
   own=one('select 1 from garage where owner=? and model=?',i,n);return out('🚘 '+g.models[n]+' · '+groups[country(n)]+'\n'+specs(n)+f'🏷 {rub(g.prices[n])}\n💼 +{rub(g.bonus[n])}/смена',[[('Выбрать' if own else 'Купить',('выбрать ' if own else 'купить авто ')+str(n),'гараж' if own else 'автосалон')],[B('Убрать из избранного' if f else 'В избранное',f'fav {n} {k} {p}')],[B('Назад',f'list {k} {p}')]])
  n=r['car']-100;v=one('select * from cars where owner=? and m=?',i,n)
  if not v:return out('Сначала выбери машину в гараже.',[['Гараж','Автосалон']])
- b=v['plate'];m,z=state(c,v,t);locked=one('select 1 from lots where plate=?',b);head='🚘 '+g.models[n]+' · '+plates.display(c,b)+'\n';back=[[B('Сервис+','service'),B('Моя машина','active')]]
+ b=v['plate'];m,z=state(c,v,t);locked=one('select 1 from lots where plate=?',b);head='🚘 '+g.models[n]+'\n';back=[[B('Сервис+','service'),B('Моя машина','active')]]
  if op=='active':
   value=g.prices[n]*max(35,95-(100-v['hp'])//3-min(35,v['km']//1200)-(600-sum(z))//30)//100
   days=max(0,(m['policy']-t+86399)//86400);return out(head+specs(n)+f"🎨 {v['color']} · {v['km']} км\n⛽ {v['fuel']}/50 л · состояние {v['hp']}%\n🧽 "+('Чистая' if v['clean'] else 'Грязная')+f" · защита {max(0,m['wax']-v['km'])} км\n🛞 {m['season']} · полис {days} дн.\n📊 Оценка: {rub(value)}\nЦена сделки на рынке задаётся продавцом.",[[B('Сервис+','service'),B('История','history')],['АЗС','Тюнинг','Гараж']])

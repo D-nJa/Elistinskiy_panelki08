@@ -6,7 +6,7 @@ def ui(c,i,t,route,finish,raw):
  if not g.owner(i):return finish('Нет доступа.',[['Меню']],'меню')
  show.set('')
  import garage
- q=c.execute;B=lambda x,y:(x,'@cars '+y,'');w=route.split();op=w[0];keys=['car'+str(x) for x in range(1,151)]
+ q=c.execute;B=lambda x,y:(x,'@cars '+y,'');w=route.split();op=w[0];keys=['car'+str(x) for x in range(1,len(garage.models))]
  def out(text,rows=[],prompt=''):return finish(text,rows+[[B('Отмена','cancel') if prompt or op not in ('home','cancel') else ('Галерея','@gallery list 0',''),'Меню']],'cars522','@cars '+prompt if prompt else '')
  q('create table if not exists drafts522(uid integer primary key,expires integer,body text)');q('delete from drafts522 where expires<=?',(t,))
  q('create table if not exists marks525(uid integer primary key,mask integer)')

@@ -5,7 +5,8 @@ def setup(c):
  with c:c.execute('create table if not exists batch513(uid integer primary key,until integer,body text)')
 def tag(x):
  x=x.strip().lower().lstrip('#');m=re.fullmatch(r'car[_ -]?(\d{1,3})',x)
- if m:return 'car'+str(int(m[1])) if 1<=int(m[1])<=150 else None
+ import garage
+ if m:return 'car'+str(int(m[1])) if 1<=int(m[1])<len(garage.models) else None
  return next((k for k,v in g.slots.items() if x in (k,v.lower())),None)
 def title(k):
  if k in g.slots:return g.slots[k]

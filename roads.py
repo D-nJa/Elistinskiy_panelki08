@@ -36,7 +36,7 @@ def run(c,i,s,r,a,t):
   return None
  if not a:return 'Выбери автомобиль в гараже.'
  q('INSERT OR IGNORE INTO drivers(id) VALUES(?)',(i,));d=q('SELECT * FROM drivers WHERE id=?',(i,)).fetchone();v=q('SELECT * FROM cars LEFT JOIN lots USING(plate) WHERE owner=? AND m=?',(i,a)).fetchone();b=v['plate'];h=v['hp'];f=v['fuel'];km=v['km'];lot=v['id']
- if s=='паспорт':return f"🚘 {g.label(a)} • владелец {i}\n{plates.display(c,b)} • {v['color']} • {km} км\n⛽ {f}/50 л • состояние {h}% • {'чистая' if v['clean'] else 'грязная'}\nЦена новой {g.prices[a]} ₽ • лот {lot or '—'}\nПарковка: {max(0,d['park']-t)} сек."+tuning.details(c,b,True)
+ if s=='паспорт':return f"🚘 {g.label(a)} • владелец {i}\n{v['color']} • {km} км\n⛽ {f}/50 л • состояние {h}% • {'чистая' if v['clean'] else 'грязная'}\nЦена новой {g.prices[a]} ₽ • лот {lot or '—'}\nПарковка: {max(0,d['park']-t)} сек."+tuning.details(c,b,True)
  if lot:return f'Сначала сними лот: Снять лот {lot}'
  if op=='выставить':
   if not 1<=n<=500000000:return 'Цена 1–500 000 000 ₽.'
