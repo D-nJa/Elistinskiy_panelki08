@@ -247,6 +247,132 @@ class NinetiesTest(unittest.TestCase):
                 self.assertIn(name, imports, f"main.py использует {name}, но не импортирует")
 
 
+class InterfaceTest(unittest.TestCase):
+    """Экраны 1.2: настройки сверху, отправка команды, профиль и картинки разделов."""
+
+    def read(self, name):
+        return (Path(__file__).with_name(name)).read_text(encoding="utf-8")
+
+    def test_the_send_button_is_connected(self):
+        """Стрелка отправки была нарисована, но ни к чему не привязана."""
+        source = self.read("main.py")
+        self.assertIn("self.send_btn.bind(on_press", source)
+        self.assertIn("self.send_btn.bind(on_release=lambda *_: self.send_typed())", source)
+        self.assertIn("def send_typed(self)", source)
+
+    def test_the_gear_opens_the_settings(self):
+        """Шестерёнка сверху — единственная кнопка настроек, и она работает."""
+        source = self.read("main.py")
+        self.assertIn("self.top.gear.bind(on_release=self.open_settings)", source)
+        self.assertIn("class SettingsOverlay(Sheet)", source)
+        self.assertIn("SettingsOverlay(self.settings, on_change=self.apply_setting", source)
+        # Экранный ярлык движка убирается из списка кнопок, чтобы не было двух настроек.
+        self.assertIn("ENGINE_SETTINGS.search(item[\"label\"])", source)
+        self.assertNotIn("def open_settings(self, *_):\n        \"\"\"Шестерёнка в верхней панели открывает настройки, если они есть",
+                         source)
+
+    def test_settings_hold_graphics_weather_and_profile(self):
+        source = self.read("main.py")
+        for piece in ("def apply_setting", "set_effects(value)", "show_hint(title,",
+                      "on_profile=self.open_profile", "on_code=self.open_admin",
+                      "class ProfileOverlay(Sheet)", "def apply_profile"):
+            self.assertIn(piece, source, piece)
+        # Картинка профиля подменяется по полу игрока, а не остаётся одной на всех.
+        self.assertIn('self.game.pictures["profile"] = PIECES / self.settings.avatar()', source)
+
+    def test_the_weather_effects_can_be_switched_off(self):
+        source = self.read("winter.py")
+        self.assertIn("def set_effects(self, on)", source)
+        self.assertIn("if not self.effects:", source)
+        # Эффекты живые: порывы ветра, мерцание звёзд и вспышка молнии.
+        for piece in ("self.gust", "self.star_colours", "self.flash_alpha"):
+            self.assertIn(piece, source, piece)
+
+    def test_the_profile_is_created_by_gender_and_age(self):
+        import profile_store
+        with tempfile.TemporaryDirectory() as folder:
+            settings = profile_store.Settings(folder)
+            self.assertFalse(settings.ready)                 # пол ещё не выбран
+            self.assertEqual(settings.who(), "")
+            self.assertTrue(settings.graphics and settings.weather)
+            settings.choose(profile_store.FEMALE, 31)
+            self.assertTrue(settings.ready)
+            self.assertEqual(settings.gender, profile_store.FEMALE)
+            self.assertEqual(settings.face(), "female_face.jpg")   # своё фото по полу
+            self.assertIn("ЖЕНЩИНА", settings.who())
+            self.assertIn("31", settings.who())
+            settings.choose(profile_store.FEMALE, 99)        # возраст не уезжает за границы
+            self.assertEqual(settings.age, profile_store.MAX_AGE)
+            # Настройки переживают перезапуск игры.
+            again = profile_store.Settings(folder)
+            self.assertEqual(again.gender, profile_store.FEMALE)
+            self.assertEqual(again.age, profile_store.MAX_AGE)
+            self.assertFalse(again.toggle("graphics"))
+            self.assertFalse(profile_store.Settings(folder).graphics)
+            self.assertTrue(again.toggle("weather") is False)
+            # Битый файл — это настройки по умолчанию, а не упавшая игра.
+            Path(folder, "settings.json").write_text("{мусор", encoding="utf-8")
+            self.assertTrue(profile_store.Settings(folder).ready is False)
+
+    def test_the_secret_code_is_exactly_37473(self):
+        import profile_store
+        self.assertEqual(profile_store.SECRET_CODE, "37473")
+        self.assertTrue(profile_store.code_ok("37473"))
+        self.assertTrue(profile_store.code_ok(" 37473 "))
+        self.assertFalse(profile_store.code_ok("3747"))
+        self.assertFalse(profile_store.code_ok("374730"))
+        self.assertFalse(profile_store.code_ok(""))
+        source = self.read("main.py")
+        # Код открывает панель администратора игры, а не что-то ещё.
+        self.assertIn("def open_admin", source)
+        self.assertIn('UPDATE member SET role=5 WHERE id=?', source)
+        self.assertIn('self.play("админ")', source)
+
+    def test_years_in_words(self):
+        import profile_store
+        self.assertEqual(profile_store.years(24), "года")
+        self.assertEqual(profile_store.years(31), "год")
+        self.assertEqual(profile_store.years(45), "лет")
+        self.assertEqual(profile_store.years(11), "лет")
+        self.assertEqual(profile_store.years(22), "года")
+
+    def test_health_and_energy_are_measured_separately(self):
+        """В одной строке движка стоят оба показателя: «100%» и «90/100»."""
+        import pretty
+        values, rest = pretty.chips("❤️ 100%   ⚡ 90/100")
+        self.assertEqual(values, [("❤️ 100%", "health"), ("⚡ 90/100", "energy")])
+        self.assertEqual(rest, "")
+        # Доля для полоски берётся из того же числа, что и подпись.
+        source = self.read("main.py")
+        self.assertIn("value = found.group(0).replace", source)
+        self.assertIn("self.bar.show(value or text)", source)
+
+    def test_every_section_has_its_picture(self):
+        """Картинки разделов: банк, работа, больница, улицы и остальные."""
+        import pathlib
+        folder = pathlib.Path(__file__).with_name("pictures")
+        for name in ("bank", "work", "hospital", "shop", "farm", "steppe", "hall", "business",
+                     "crew", "market", "ratings", "money", "apartment", "streets", "fuel",
+                     "male", "female", "male_face", "female_face", "profile"):
+            path = folder / f"{name}.jpg"
+            self.assertTrue(path.exists(), f"нет картинки {name}.jpg")
+            self.assertEqual(path.read_bytes()[:2], b"\xff\xd8", name)
+            self.assertLess(path.stat().st_size, 400_000, name)
+
+    def test_the_sections_show_their_pictures(self):
+        """Улицы, АЗС и остальные экраны сообщают приложению свою картинку."""
+        with tempfile.TemporaryDirectory() as save_dir:
+            game = OfflineGame(save_dir)
+            game.send("меню")
+            for command, name in (("улицы", "streets.jpg"), ("банк", "bank.jpg"),
+                                  ("работа", "work.jpg"), ("больница", "hospital.jpg"),
+                                  ("магазин", "shop.jpg"), ("ферма", "farm.jpg"),
+                                  ("деньги", "money.jpg"), ("топ", "ratings.jpg")):
+                picture = game.send(command)["picture"]
+                self.assertTrue(picture and picture.endswith(name), command)
+            game.close()
+
+
 class UpdateTest(unittest.TestCase):
     """Обновления: версия сравнивается числами, а окно не ломает игру."""
 

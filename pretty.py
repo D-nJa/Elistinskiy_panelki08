@@ -96,25 +96,33 @@ CHIP_RULES = (
 )
 NOT_LETTERS = re.compile(r"[^0-9A-Za-zА-Яа-яЁё₽%°/.,+\-\u00a0 ]")
 LETTERS = re.compile(r"[A-Za-zА-Яа-яЁё]")
+# В одну строку движок ставит несколько показателей: «❤️ 100%   ⚡ 90/100».
+# Разделитель — два пробела и больше, внутри числа «5 000 ₽» пробел один.
+SEVERAL = re.compile(r"\s{2,}")
 
 
 def chips(text):
     """Строки-показатели выносим в плашки, из текста их убираем.
 
     «5 000 ₽», «100%», «100/100», «-5°C» — это не строки текста, а состояние игрока.
+    Одна строка может нести сразу два показателя: здоровья и энергии,— тогда у
+    каждого своя плашка, иначе здоровье показывало проценты энергии.
     Возвращает ([(подпись, вид)], текст без этих строк).
     """
     kept, found = [], []
     for line in (text or "").split("\n"):
-        bare = NOT_LETTERS.sub(" ", line).strip()
-        meaningful = line.strip()
-        if bare and not LETTERS.search(line) and len(found) < 3:
-            for pattern, kind in CHIP_RULES:
-                if pattern.search(line):
-                    found.append((meaningful, kind))
-                    break
-            else:
-                kept.append(line)
+        pieces = []
+        if not LETTERS.search(line) and len(found) < 3:
+            for piece in SEVERAL.split(line.strip()):
+                piece = piece.strip()
+                if not piece or not NOT_LETTERS.sub(" ", piece).strip():
+                    continue
+                for pattern, kind in CHIP_RULES:
+                    if pattern.search(piece):
+                        pieces.append((piece, kind))
+                        break
+        if pieces:
+            found.extend(pieces[:3 - len(found)])
             continue
         kept.append(line)
     return found, "\n".join(kept)

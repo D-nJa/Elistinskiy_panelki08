@@ -37,7 +37,7 @@ scene.update({'банк': 'bank', 'вклады': 'bank', '@bank home': 'bank', 
 scene.update({'@zone go 14': 'steppe', 'идти 14': 'steppe', 'степь': 'steppe', 'ферма': 'farm', '@zone farm': 'farm', 'администрация': 'hall', '@live hall': 'hall', 'предприятия': 'business', '@zone biz 0': 'business', '@zone biz 1': 'business', 'мои фирмы': 'business'})
 
 # album446
-scene.update({'автосалон': 'dealer', 'лада': 'dealer', 'сервис': 'garage', 'сто': 'garage', 'организация': 'crew', 'банда': 'crew', 'банды': 'crew', 'улицы': 'crew', '@street home': 'crew', 'базар': 'market', 'базар 08': 'market', '@bz home': 'market'})
+scene.update({'автосалон': 'dealer', 'лада': 'dealer', 'сервис': 'garage', 'сто': 'garage', 'организация': 'crew', 'бригада': 'crew', 'банда': 'crew', 'банды': 'crew', 'улицы': 'streets', '@street home': 'streets', 'базар': 'market', 'базар 08': 'market', 'барахолка': 'market', '@bz home': 'market'})
 
 # album447
-scene.update({'топ': 'ratings', '@live top': 'ratings', 'семьи': 'ratings', 'рейтинг авто': 'ratings', 'телефон': 'phone', 'телефоны': 'phone', '@sim home': 'phone', 'экономика': 'money', 'деньги': 'money', 'финансы': 'money', 'настройки': 'settings', 'кнопки': 'settings'})
+scene.update({'топ': 'ratings', '@live top': 'ratings', 'семьи': 'ratings', 'рейтинг авто': 'ratings', 'телефон': 'phone', 'телефоны': 'phone', '@sim home': 'phone', 'экономика': 'money', 'деньги': 'money', 'финансы': 'money', 'настройки': 'settings', 'кнопки': 'settings', 'азс': 'fuel', 'заправка': 'fuel', 'продукты': 'shop'})

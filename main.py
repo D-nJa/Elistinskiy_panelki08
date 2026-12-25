@@ -9,11 +9,12 @@ Config.set("graphics", "maxfps", "45")
 from kivy.animation import Animation
 from kivy.app import App
 from kivy.clock import Clock
+from kivy.core.image import Image as CoreImage
 from kivy.core.window import Window
 from kivy.logger import Logger
 from kivy.metrics import dp, sp
 from kivy.properties import NumericProperty
-from kivy.graphics import Color, Line, Rectangle, RoundedRectangle
+from kivy.graphics import Color, Ellipse, Line, Rectangle, RoundedRectangle
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.button import Button
@@ -27,6 +28,7 @@ from kivy.uix.widget import Widget
 from kivy.utils import get_color_from_hex, platform
 
 from offline_engine import OfflineGame
+import profile_store
 import updater
 from pretty import chips, format_answer, moment, rows_for
 from winter import WinterScene
@@ -169,6 +171,8 @@ def tile(label):
     return f"[size=11sp][b]{markup(label)}[/b][/size]"
 
 
+# Экранный ярлык движка, который заменён шестерёнкой в верхней панели.
+ENGINE_SETTINGS = re.compile(r"настройк", re.I)
 PERCENT_VALUE = re.compile(r"(\d{1,3})\s?%")
 FRACTION = re.compile(r"(\d+)\s*/\s*(\d+)")
 
@@ -227,20 +231,62 @@ class StatLine(BoxLayout):
         self.add_widget(self.bar)
 
     def show(self, text):
+        # Подпись и полоска берут одно и то же число: иначе «100%» стояло над
+        # полоской энергии, а здоровье выглядело полным при пустой шкале.
         found = self.pattern.search(text or "")
-        self.value.text = markup(found.group(0).replace(" ", "") if found else "—")
-        self.bar.show(text)
+        value = found.group(0).replace(" ", "") if found else ""
+        self.value.text = markup(value or "—")
+        self.bar.show(value or text)
 
 
-class Avatar(Rounded, Label):
-    """Круглая аватарка с золотым ободком."""
+PIECES = Path(__file__).with_name("pictures")
 
-    radius = 22
+
+def piece(name):
+    """Путь к картинке из pictures/: на телефоне это распакованные файлы приложения."""
+    return str(PIECES / name)
+
+
+class Avatar(StencilView):
+    """Круглая аватарка: фото героя по полу игрока, пока профиль не создан — значок."""
 
     def __init__(self, **kwargs):
-        super().__init__(text=markup("👤"), markup=True, font_size=sp(17), color=colour("gold"),
-                         halign="center", valign="middle", **kwargs)
-        self.build_panel(colour("paper_press"), colour("gold"))
+        super().__init__(size_hint=(None, None), size=(dp(46), dp(46)), **kwargs)
+        with self.canvas.before:
+            self.avatar_colour = Color(*colour("paper_press"))
+            self.mask = Ellipse(size=(0, 0))
+        self.icon = Label(text=markup("👤"), markup=True, font_size=sp(17), color=colour("gold"),
+                          halign="center", valign="middle")
+        self.icon.bind(size=lambda inst, val: setattr(inst, "text_size", val))
+        self.image = Image(source="", allow_stretch=True, keep_ratio=True, opacity=0)
+        self.add_widget(self.icon)
+        self.add_widget(self.image)
+        with self.canvas.after:
+            self.ring_colour = Color(*colour("gold"))
+            self.ring = Line(width=dp(1.4))
+        self.bind(pos=self.paint_avatar, size=self.paint_avatar)
+        self.paint_avatar()
+
+    def paint_avatar(self, *_):
+        self.mask.pos, self.mask.size = self.pos, self.size
+        self.image.pos, self.image.size = self.pos, self.size
+        self.icon.pos, self.icon.size = self.pos, self.size
+        self.ring.circle = (self.center_x, self.center_y, min(self.width, self.height) / 2)
+
+    def show(self, name):
+        """Фото героя: имя файла из pictures/ или None — тогда остаётся значок."""
+        if not name:
+            self.image.opacity, self.icon.opacity = 0, 1
+            return
+        try:
+            texture = CoreImage(piece(name), nocache=True).texture
+        except Exception:
+            texture = None
+        if texture is None:
+            self.image.opacity, self.icon.opacity = 0, 1
+            return
+        self.image.texture = texture
+        self.image.opacity, self.icon.opacity = 1, 0
 
 
 class PlayerCard(Rounded, BoxLayout):
@@ -249,16 +295,18 @@ class PlayerCard(Rounded, BoxLayout):
     radius = 18
 
     def __init__(self, **kwargs):
-        super().__init__(orientation="horizontal", size_hint_y=None, height=dp(60),
-                         padding=(dp(10), dp(6)), spacing=dp(12), **kwargs)
+        super().__init__(orientation="horizontal", size_hint_y=None, height=dp(72),
+                         padding=(dp(10), dp(7)), spacing=dp(12), **kwargs)
         self.build_panel(colour("paper"), colour("line"))
-        self.avatar = Avatar(size_hint=(None, None), size=(dp(44), dp(44)))
-        self.avatar.bind(size=lambda inst, val: setattr(inst, "radius", val[0] / 2))
-        right = BoxLayout(orientation="vertical", spacing=dp(4))
+        self.avatar = Avatar(size_hint=(None, None), size=(dp(46), dp(46)))
+        right = BoxLayout(orientation="vertical", spacing=dp(3))
+        self.who = Label(text="", markup=True, font_size=sp(9), bold=True, halign="left",
+                         valign="middle", color=colour("ink_soft"), size_hint_y=None, height=dp(12))
+        self.who.bind(size=lambda inst, val: setattr(inst, "text_size", val))
         self.health = StatLine("Здоровье", "rust", r"\d{1,3}\s?%")
         self.energy = StatLine("Энергия", "gold", r"\d+\s*/\s*\d+")
-        right.add_widget(self.health)
-        right.add_widget(self.energy)
+        for widget in (self.who, self.health, self.energy):
+            right.add_widget(widget)
         self.add_widget(self.avatar)
         self.add_widget(right)
 
@@ -268,6 +316,11 @@ class PlayerCard(Rounded, BoxLayout):
                 self.health.show(text)
             elif kind == "energy":
                 self.energy.show(text)
+
+    def show_profile(self, profile):
+        """Пол и возраст из настроек: аватарка героя и подпись над шкалами."""
+        self.who.text = markup(profile.who() or "ПРОФИЛЬ НЕ СОЗДАН")
+        self.avatar.show(profile.face() if profile.ready else None)
 
 
 class TopBar(BoxLayout):
@@ -290,7 +343,8 @@ class TopBar(BoxLayout):
         self.money = Label(text="", markup=True, font_size=sp(15), bold=True, halign="right",
                            valign="middle", color=colour("gold"))
         self.money.bind(size=lambda inst, val: setattr(inst, "text_size", val))
-        self.gear = PanelButton(text=markup("⚙"), fill="paper", size_hint=(None, 1),
+        # Плашка шестерёнки своего цвета: по нему её находит тест на эмуляторе.
+        self.gear = PanelButton(text=markup("⚙"), fill="chip", size_hint=(None, 1),
                                 width=dp(44), font_size=sp(17), color=colour("gold"))
         self.add_widget(self.day)
         self.add_widget(self.info)
@@ -344,12 +398,31 @@ class Hero(BoxLayout):
         self.place.text = markup(place)
 
 
+class HintPlate(Rounded, Label):
+    """Тёмная плитка вместо картинки: графика выключена или файл не открылся."""
+
+    radius = 18
+
+    def __init__(self, **kwargs):
+        super().__init__(markup=True, halign="center", valign="middle", font_size=sp(14),
+                         color=colour("ink"), **kwargs)
+        self.build_panel(colour("paper"), colour("line"))
+        self.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - dp(30), val[1] - dp(18))))
+
+
 class PictureFrame(StencilView):
-    """The picture of the screen, cut out by a rounded window."""
+    """Картинка экрана в скруглённом окне — или плитка с подписью вместо неё.
+
+    Текстура грузится здесь же: после возврата из фона Android теряет её, и картинка
+    становилась белым прямоугольником (kivy/kivy#3671). Ещё одна попытка на каждый
+    показ дешевле, чем пустой экран у игрока.
+    """
 
     def __init__(self, **kwargs):
         super().__init__(size_hint_y=None, height=0, **kwargs)
+        self.plate = HintPlate()
         self.image = Image(source="", allow_stretch=True, keep_ratio=True)
+        self.add_widget(self.plate)
         self.add_widget(self.image)
         with self.canvas.before:
             Color(1, 1, 1, 1)
@@ -362,6 +435,38 @@ class PictureFrame(StencilView):
     def cut(self, *_):
         self.mask.pos, self.mask.size = self.pos, self.size
         self.frame.rounded_rectangle = (self.x, self.y, self.width, self.height, dp(18))
+
+    def open_frame(self):
+        self.height = dp(190)
+        self.opacity = 1
+
+    def show_image(self, path, title=""):
+        try:
+            texture = CoreImage(path, nocache=True).texture
+        except Exception:
+            Logger.exception("Panelki: no picture %s", path)
+            texture = None
+        if texture is None:
+            return self.show_hint(title, "картинка не открылась")
+        self.image.texture = texture
+        self.image.opacity = 1
+        self.plate.opacity = 0
+        self.open_frame()
+
+    def show_hint(self, title="", note=""):
+        head = markup(title or "ЭКРАН")
+        tail = f"\n[size=11sp][color=93A3BF]{markup(note)}[/color][/size]" if note else ""
+        self.plate.text = f"[size=26sp]🖼[/size]\n{head}{tail}"
+        self.plate.opacity = 1
+        self.image.opacity = 0
+        self.image.texture = None
+        self.open_frame()
+
+    def hide(self):
+        self.height = 0
+        self.opacity = 0
+        self.image.texture = None
+        self.plate.opacity = 0
 
 
 class CarCard(Rounded, BoxLayout):
@@ -407,39 +512,64 @@ def open_link(url):
         return False
 
 
-class UpdateOverlay(FloatLayout):
-    """Затемнение и карточка «вышло обновление» поверх всего экрана."""
+class CardBox(Rounded, BoxLayout):
+    """Карточка поверх сцены: тёмная панель с золотой обводкой."""
 
-    def __init__(self, found, on_download, on_later, **kwargs):
+    radius = 20
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.build_panel(colour("paper"), colour("gold"))
+
+
+class Sheet(FloatLayout):
+    """Общая основа окон: затемнение, карточка, заголовок и кнопка закрытия."""
+
+    dim_alpha = 0.82
+
+    def __init__(self, title, height, **kwargs):
         super().__init__(size_hint=(1, 1), **kwargs)
         with self.canvas.before:
-            self.dim_colour = Color(0.02, 0.03, 0.07, 0.78)
+            self.dim_colour = Color(0.02, 0.03, 0.07, self.dim_alpha)
             self.dim = Rectangle(pos=self.pos, size=self.size)
         self.bind(pos=self.paint_dim, size=self.paint_dim)
 
-        card = Rounded(BoxLayout(orientation="vertical", size_hint=(0.9, None), height=dp(268),
-                                 spacing=dp(10), padding=(dp(18), dp(16))))
-        card.radius = 20
-        card.pos_hint = {"center_x": 0.5, "center_y": 0.52}
-        card.build_panel(colour("paper"), colour("gold"))
-        title = Label(text=markup(f"ВЫШЛО ОБНОВЛЕНИЕ {found['version']}"), markup=True,
-                      font_size=sp(17), bold=True, halign="left", valign="middle",
-                      color=colour("gold"), size_hint_y=None, height=dp(28))
-        notes = Label(text=markup(found.get("notes") or "Новая версия игры готова к установке."),
-                      markup=True, font_size=sp(13), halign="left", valign="top",
-                      color=colour("ink"), size_hint_y=None, height=dp(96))
-        for label in (title, notes):
-            label.bind(width=lambda inst, val: setattr(inst, "text_size", (val, None)))
-        row = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(9))
-        later = PanelButton(text=markup("ПОЗЖЕ"), fill="paper_dark")
-        later.bind(on_release=lambda *_: on_later())
-        download = PanelButton(text=markup("СКАЧАТЬ"), primary=True)
-        download.bind(on_release=lambda *_: on_download(found))
-        row.add_widget(later)
-        row.add_widget(download)
-        for widget in (title, notes, row):
-            card.add_widget(widget)
-        self.add_widget(card)
+        self.card = CardBox(orientation="vertical", size_hint=(0.94, None), height=height,
+                            spacing=dp(9), padding=(dp(16), dp(14)))
+        self.card.pos_hint = {"center_x": 0.5, "center_y": 0.5}
+        head = BoxLayout(size_hint_y=None, height=dp(30), spacing=dp(8))
+        self.title = Label(text=markup(title), markup=True, font_size=sp(16), bold=True,
+                           halign="left", valign="middle", color=colour("gold"))
+        self.title.bind(size=lambda inst, val: setattr(inst, "text_size", val))
+        self.close = PanelButton(text=markup("✕"), size_hint=(None, 1), width=dp(34), font_size=sp(13))
+        self.close.bind(on_release=lambda *_: self.dismiss())
+        head.add_widget(self.title)
+        head.add_widget(self.close)
+        self.body = BoxLayout(orientation="vertical", spacing=dp(8))
+        self.card.add_widget(head)
+        self.card.add_widget(self.body)
+        self.add_widget(self.card)
+
+    # --- мелкие детали ----------------------------------------------------
+    def caption(self, text, tint="ink", size=12):
+        label = Label(text=markup(text), markup=True, font_size=sp(size), bold=True,
+                      halign="left", valign="middle", color=colour(tint))
+        label.bind(size=lambda inst, val: setattr(inst, "text_size", val))
+        return label
+
+    def row(self, caption, widget, height=dp(44)):
+        """Строка настроек: подпись слева, кнопка или поле справа."""
+        box = BoxLayout(size_hint_y=None, height=height, spacing=dp(8))
+        box.add_widget(self.caption(caption))
+        box.add_widget(widget)
+        self.body.add_widget(box)
+        return box
+
+    def switch(self, caption):
+        """Кнопка-переключатель: ВКЛ золотом, ВЫКЛ тёмная."""
+        button = PanelButton(text=markup("ВКЛ"), size_hint=(None, 1), width=dp(78))
+        self.row(caption, button)
+        return button
 
     def paint_dim(self, *_):
         self.dim.pos, self.dim.size = self.pos, self.size
@@ -458,6 +588,164 @@ class UpdateOverlay(FloatLayout):
             self.parent.remove_widget(self)
 
 
+def switched(button, on):
+    """Переключатель показывает своё состояние и цветом, и словом."""
+    button.text = markup("ВКЛ" if on else "ВЫКЛ")
+    button.fill_name = "stamp" if on else None
+    button.color = colour("deep") if on else colour("ink")
+    button.fill_colour.rgba = button.base_fill()
+    return on
+
+
+class UpdateOverlay(Sheet):
+    """Затемнение и карточка «вышло обновление» поверх всего экрана."""
+
+    def __init__(self, found, on_download, on_later, **kwargs):
+        super().__init__(f"ВЫШЛО ОБНОВЛЕНИЕ {found['version']}", dp(300), **kwargs)
+        self.card.pos_hint = {"center_x": 0.5, "center_y": 0.52}
+        notes = Label(text=markup(found.get("notes") or "Новая версия игры готова к установке."),
+                      markup=True, font_size=sp(13), halign="left", valign="top",
+                      color=colour("ink_soft"))
+        notes.bind(size=lambda inst, val: setattr(inst, "text_size", val))
+        row = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(9))
+        later = PanelButton(text=markup("ПОЗЖЕ"), fill="paper_dark")
+        later.bind(on_release=lambda *_: on_later())
+        download = PanelButton(text=markup("СКАЧАТЬ"), primary=True)
+        download.bind(on_release=lambda *_: on_download(found))
+        row.add_widget(later)
+        row.add_widget(download)
+        self.body.add_widget(notes)
+        self.card.add_widget(row)
+
+
+class SettingsOverlay(Sheet):
+    """Настройки игры одной карточкой: графика, погода, профиль и секретный код."""
+
+    def __init__(self, settings, on_change, on_profile, on_code, on_update, **kwargs):
+        super().__init__("НАСТРОЙКИ", dp(342), **kwargs)
+        self.settings = settings
+        self.on_change = on_change
+        self.on_code = on_code
+
+        self.graphics = self.switch("Графика")
+        self.graphics.bind(on_release=lambda *_: self.flip("graphics", self.graphics))
+        self.weather = self.switch("Погода")
+        self.weather.bind(on_release=lambda *_: self.flip("weather", self.weather))
+        self.refresh()
+
+        who = self.caption(settings.who() or "Профиль не создан", "ink_soft", 11)
+        edit = PanelButton(text=markup("ИЗМЕНИТЬ"), size_hint=(None, 1), width=dp(96))
+        edit.bind(on_release=lambda *_: on_profile())
+        self.body.add_widget(self.byline("Профиль «пол и возраст»", who, edit))
+
+        self.code = PanelInput(hint_text="секретный код", input_filter="int", multiline=False,
+                               size_hint=(None, 1), width=dp(150), font_size=sp(15))
+        self.code.bind(on_text_validate=lambda *_: self.submit())
+        enter = PanelButton(text=markup("ВОЙТИ"), primary=True, size_hint=(None, 1), width=dp(78))
+        enter.bind(on_release=lambda *_: self.submit())
+        self.body.add_widget(self.byline("Секретный код", self.code, enter))
+
+        self.status = self.caption(f"Версия {updater.VERSION}", "ink_soft", 10.5)
+        check = PanelButton(text=markup("ОБНОВЛЕНИЕ"), size_hint=(None, 1), width=dp(104))
+        check.bind(on_release=lambda *_: on_update())
+        self.body.add_widget(self.byline("Проверить обновления", self.status, check))
+
+    def byline(self, caption, widget, button=None):
+        """Подпись слева, поле или состояние в центре, кнопка справа."""
+        box = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(8))
+        box.add_widget(self.caption(caption))
+        box.add_widget(widget)
+        if button is not None:
+            box.add_widget(button)
+        return box
+
+    def refresh(self):
+        switched(self.graphics, self.settings.graphics)
+        switched(self.weather, self.settings.weather)
+
+    def flip(self, key, button):
+        value = self.settings.toggle(key)
+        switched(button, value)
+        self.on_change(key, value)
+
+    def submit(self):
+        text = self.code.text
+        self.code.text = ""
+        if profile_store.code_ok(text):
+            self.status.text = markup("Код принят: панель открыта")
+            self.dismiss()
+            self.on_code()
+        else:
+            self.status.text = markup("Неверный код")
+
+
+class ProfileOverlay(Sheet):
+    """Создание профиля: пол и возраст. Фото героя в карточке зависит от пола."""
+
+    def __init__(self, settings, on_save, **kwargs):
+        super().__init__("КТО ВЫ?", dp(300), **kwargs)
+        self.settings = settings
+        self.on_save = on_save
+        self.gender = settings.gender or profile_store.MALE
+        self.age = settings.age
+        self.picks = {}
+        row = BoxLayout(size_hint_y=None, height=dp(62), spacing=dp(9))
+        for key, text in ((profile_store.MALE, "♂ МУЖЧИНА"), (profile_store.FEMALE, "♀ ЖЕНЩИНА")):
+            button = PanelButton(text=tile(text), font_size=sp(12))
+            button.bind(on_release=lambda inst, choice=key: self.pick(choice))
+            row.add_widget(button)
+            self.picks[key] = button
+        self.body.add_widget(row)
+
+        age_row = BoxLayout(size_hint_y=None, height=dp(56), spacing=dp(9))
+        minus = PanelButton(text=markup("−"), size_hint=(None, 1), width=dp(62), font_size=sp(20))
+        minus.bind(on_release=lambda *_: self.bump(-1))
+        plus = PanelButton(text=markup("+"), size_hint=(None, 1), width=dp(62), font_size=sp(20))
+        plus.bind(on_release=lambda *_: self.bump(1))
+        self.years = self.caption("", "ink", 15)
+        self.years.halign = "center"
+        age_row.add_widget(self.caption("Возраст"))
+        age_row.add_widget(minus)
+        age_row.add_widget(self.years)
+        age_row.add_widget(plus)
+        self.body.add_widget(age_row)
+
+        save = PanelButton(text=markup("СОХРАНИТЬ"), primary=True, size_hint_y=None, height=dp(48))
+        save.bind(on_release=lambda *_: self.commit())
+        self.body.add_widget(save)
+        self.pick(self.gender)
+        self.bump(0)
+
+    def pick(self, gender):
+        self.gender = gender
+        for key, button in self.picks.items():
+            chosen = key == gender
+            button.fill_name = "stamp" if chosen else None
+            button.color = colour("deep") if chosen else colour("ink")
+            button.fill_colour.rgba = button.base_fill()
+
+    def bump(self, step):
+        self.age = max(profile_store.MIN_AGE, min(profile_store.MAX_AGE, self.age + step))
+        self.years.text = markup(f"{self.age} {profile_store.years(self.age)}")
+
+    def commit(self):
+        self.dismiss()
+        self.on_save(self.gender, self.age)
+
+
+class Toast(Rounded, Label):
+    """Короткая подсказка внизу экрана: сама исчезает и ни на что не нажимается."""
+
+    radius = 14
+
+    def __init__(self, text, **kwargs):
+        super().__init__(text=markup(text), markup=True, font_size=sp(12), bold=True,
+                         halign="center", valign="middle", size_hint=(None, None),
+                         color=colour("ink"), **kwargs)
+        self.build_panel(colour("chip"), colour("gold"))
+        self.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - dp(20), val[1])))
+
+
 class PanelkiApp(App):
     title = "Элистинские панельки"
 
@@ -466,6 +754,9 @@ class PanelkiApp(App):
         # The command field is at the very bottom: lift it above the on-screen keyboard.
         Window.softinput_mode = "below_target"
         self.game = OfflineGame(self.user_data_dir)
+        # Пол, возраст, графика и погода: маленький файл рядом с сохранением игры.
+        self.settings = profile_store.Settings(self.user_data_dir)
+        self.last_picture = (None, "")
         # Behind every screen: the winter steppe of Elista, alive — snow, light, windows.
         self.scene = WinterScene(size_hint=(1, 1))
         self.stage = FloatLayout()
@@ -482,6 +773,8 @@ class PanelkiApp(App):
         self.stats = PlayerCard()
         root.add_widget(self.stats)
         self.top.gear.bind(on_release=self.open_settings)
+        # Погоду можно выключить: сцена останется, эффекты — нет.
+        self.scene.set_effects(self.settings.weather)
         self.fit_system_bars()
         Window.bind(size=self.fit_system_bars, on_keyboard=self.on_key)
         Window.bind(on_resize=self.on_resize)
@@ -516,12 +809,22 @@ class PanelkiApp(App):
         bottom = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(9))
         self.entry = PanelInput(hint_text="КОМАНДА", multiline=False)
         self.entry.bind(on_text_validate=lambda *_: self.send_typed())
-        send_btn = PanelButton(text=markup("→"), primary=True, size_hint_x=None, width=dp(56), font_size=sp(20))
+        self.send_btn = PanelButton(text=markup("→"), primary=True, size_hint_x=None,
+                                    width=dp(56), font_size=sp(20))
+        # Кнопка отправки не была ни к чему привязана и не работала. Клавиатура
+        # в этот момент открыта, поэтому сначала снимаем фокус с поля: иначе
+        # палец уходит на перестроенную клавиатурой панель, и нажатие теряется.
+        self.send_btn.bind(on_press=lambda *_: setattr(self.entry, "focus", False))
+        self.send_btn.bind(on_release=lambda *_: self.send_typed())
         bottom.add_widget(self.entry)
-        bottom.add_widget(send_btn)
+        bottom.add_widget(self.send_btn)
         root.add_widget(bottom)
 
         self.render(self.game.start())
+        self.stats.show_profile(self.settings)
+        # Профиль создаётся один раз: напоминаем, где это сделать.
+        if not self.settings.ready:
+            Clock.schedule_once(lambda dt: self.toast("Создайте профиль: выберите пол и возраст в настройках ⚙"), 2)
         # Обновления проверяются в фоне: играть это не мешает, сети нет — молчим.
         Clock.schedule_once(self.check_updates, 3)
         return self.stage
@@ -557,10 +860,14 @@ class PanelkiApp(App):
         self.hero.show(weather, moment(text))
         self.stats.show(values)
         self.scene.set_weather(weather)
+        title = next((line for line in rest.split("\n") if line.strip()), "")
         self.answer.text = decorate(format_answer(rest))
-        self.show_picture(result.get("picture"))
+        self.show_picture(result.get("picture"), title)
         self.card.show(result.get("car"))
-        self.items = [item for row in result.get("buttons", []) for item in row]
+        # Кнопка «Настройки» на экранах движка дублировала шестерёнку сверху: убираем её,
+        # а сами настройки открываются шестерёнкой и окном настроек.
+        self.items = [item for row in result.get("buttons", []) for item in row
+                      if not ENGINE_SETTINGS.search(item["label"])]
         self.buttons_box.clear_widgets()
         for row in rows_for(self.items, 3):
             row_box = GridLayout(cols=max(1, len(row)), spacing=dp(7), size_hint_y=None, height=dp(52))
@@ -584,14 +891,23 @@ class PanelkiApp(App):
         import threading
         threading.Thread(target=self.ask_for_update, daemon=True).start()
 
-    def ask_for_update(self):
+    def ask_for_update(self, ask=False):
+        """Спросить сервер. ask — игрок сам нажал «Обновление» в настройках."""
         found = updater.check(updater.VERSION)
         if found:
             Clock.schedule_once(lambda dt: self.show_update(found), 0)
+        elif ask:
+            Clock.schedule_once(lambda dt: self.toast("Обновлений нет: стоит последняя версия"), 0)
+
+    def check_now(self):
+        """Кнопка «Обновление» в настройках: проверяем ещё раз, не мешая игре."""
+        import threading
+        threading.Thread(target=lambda: self.ask_for_update(True), daemon=True).start()
 
     def show_update(self, found):
         """Показать окно обновления поверх сцены."""
-        if getattr(self, "update_window", None) or not found:
+        window = getattr(self, "update_window", None)
+        if (window and window.parent) or not found:
             return
         self.update_window = UpdateOverlay(found, on_download=self.download_update,
                                            on_later=self.close_update)
@@ -608,11 +924,75 @@ class PanelkiApp(App):
         self.close_update()
 
     def open_settings(self, *_):
-        """Шестерёнка в верхней панели открывает настройки, если они есть на экране."""
-        for item in getattr(self, "items", []):
-            if "настройк" in item["label"].lower():
-                self.send_button(item)
-                return
+        """Шестерёнка в верхней панели: графика, погода, профиль и секретный код."""
+        if getattr(self, "settings_window", None) and self.settings_window.parent:
+            return
+        self.settings_window = SettingsOverlay(self.settings, on_change=self.apply_setting,
+                                               on_profile=self.open_profile,
+                                               on_code=self.open_admin, on_update=self.check_now)
+        self.stage.add_widget(self.settings_window)
+
+    def apply_setting(self, key, value):
+        """Настройку поменяли: сразу показываем, что она значит."""
+        if key == "weather":
+            self.scene.set_effects(value)
+            self.toast("Погода включена" if value else "Погода выключена")
+        elif key == "graphics":
+            # Выключили графику — вместо картинки плитка с подписью экрана, не пустота.
+            self.show_picture(*self.last_picture)
+            self.toast("Графика включена" if value else "Графика выключена")
+
+    def open_profile(self, screen=False, *_):
+        """Создание профиля: пол и возраст. Открывается из настроек и при первом «Профиле».
+
+        screen=True — окно открыто кнопкой «Профиль», после сохранения показываем профиль.
+        """
+        if getattr(self, "profile_window", None) and self.profile_window.parent:
+            return
+        self.profile_screen = screen
+        window = getattr(self, "settings_window", None)
+        if window:
+            window.dismiss()
+            self.settings_window = None
+        self.profile_window = ProfileOverlay(self.settings, on_save=self.save_profile)
+        self.stage.add_widget(self.profile_window)
+
+    def save_profile(self, gender, age):
+        self.settings.choose(gender, age)
+        self.profile_window = None
+        self.apply_profile()
+        self.toast(f"Профиль: {self.settings.who()}")
+        if getattr(self, "profile_screen", False):
+            self.play("профиль")
+
+    def apply_profile(self):
+        """Фото героя по полу — в карточке игрока и на экране профиля."""
+        self.stats.show_profile(self.settings)
+        try:
+            self.game.pictures["profile"] = PIECES / self.settings.avatar()
+        except Exception:
+            Logger.exception("Panelki: profile picture")
+
+    def open_admin(self, *_):
+        """Секретный код 37473: открываем панель администратора игры."""
+        try:
+            self.game.db.execute("UPDATE member SET role=5 WHERE id=?", (self.game.uid,))
+            self.game.db.commit()
+        except Exception:
+            Logger.exception("Panelki: admin role")
+        self.play("админ")
+
+    def toast(self, text):
+        """Подсказка внизу экрана: появляется и через пару секунд тает сама."""
+        label = Toast(text)
+        width = min(max(Window.width - dp(28), dp(180)), dp(360))
+        label.size = (width, dp(46))
+        label.pos = (Window.width / 2 - width / 2, dp(64))
+        label.opacity = 0
+        self.stage.add_widget(label)
+        Animation(opacity=1, d=0.2).start(label)
+        Clock.schedule_once(lambda dt: Animation(opacity=0, d=0.5, t="in_quad").start(label), 2.6)
+        Clock.schedule_once(lambda dt: self.stage.remove_widget(label) if label.parent else None, 3.3)
 
     def fit_scrolls(self, *_):
         """The buttons take the height they need, the answer takes the rest of the screen."""
@@ -623,20 +1003,20 @@ class PanelkiApp(App):
     def on_resize(self, *_):
         self.fit_scrolls()
 
-    def show_picture(self, path):
-        """One picture at a time: the previous texture is dropped instead of kept in memory."""
-        frame = self.picture
-        if path:
-            if frame.image.source != path:
-                frame.image.source = path
-            else:
-                frame.image.reload()
-            frame.height = dp(190)
-            frame.opacity = 1
+    def show_picture(self, path, title=""):
+        """Одна картинка за раз: старая текстура отпускается, а не копится в памяти.
+
+        Графику можно выключить: тогда на месте картинки стоит плитка с подписью
+        экрана — игра остаётся понятной, а не пустой.
+        """
+        self.last_picture = (path, title)
+        if not path:
+            self.picture.hide()
+            return
+        if self.settings.graphics:
+            self.picture.show_image(path, title)
         else:
-            frame.height = 0
-            frame.opacity = 0
-            frame.image.texture = None
+            self.picture.show_hint(title, "графика выключена: включить в настройках ⚙")
 
     def play(self, text, payload=None):
         try:
@@ -649,8 +1029,13 @@ class PanelkiApp(App):
         self.render(result)
 
     def send_button(self, item):
+        label = item["label"].lower()
+        # Профиль создаётся при первом открытии: пол и возраст выбирает игрок.
+        if not self.settings.ready and "профиль" in label:
+            self.open_profile(screen=True)
+            return
         self.entry.text = ""
-        self.play(item["label"].lower(), item.get("payload"))
+        self.play(label, item.get("payload"))
 
     def send_typed(self):
         text = self.entry.text.strip()
@@ -666,6 +1051,9 @@ class PanelkiApp(App):
     def on_resume(self):
         """Android can lose the first picture after the return from the background, and Kivy draws
         the next one only when something changes: the screen would stay black (kivy/kivy#3671)."""
+        # Картинка экрана заново берётся из файла: Android теряет её текстуру в фоне.
+        if getattr(self, "last_picture", None):
+            self.show_picture(*self.last_picture)
         # Counted, not timed: Kivy's clock is late after the pause and runs delayed calls at once.
         self.redraws = 30
         Clock.schedule_interval(self.redraw, 0.1)

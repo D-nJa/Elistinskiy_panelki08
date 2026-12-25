@@ -37,6 +37,8 @@ def palette(name, fallback):
 
 # The paper button of the poster interface and the stamp of the send button.
 BUTTON, SEND = palette("paper_dark", (0xDF, 0xCB, 0xA2)), palette("stamp", (0x9C, 0x6A, 0x16))
+# Плашка шестерёнки: свой цвет, чтобы её можно было найти на снимке.
+GEAR = palette("chip", (0x1B, 0x27, 0x40))
 STEP = 4  # the screenshot is examined in cells of 4x4 pixels
 
 # Set from the command line in main(). The update check imports this file and
@@ -205,6 +207,16 @@ def main():
 
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     check(wait_buttons(lambda n: n == len(menu)), "Back returns to the main menu")
+
+    # Шестерёнка в верхней панели: настройки открываются ею, а не кнопкой на экране.
+    gear = [box for box in boxes(shot("8-gear"), GEAR) if box[3] < 400]
+    check(bool(gear), "the settings gear is in the top bar")
+    tap(gear[0])
+    # Кнопки меню под затемнением теряют свой цвет, на снимке остаются только кнопки окна.
+    check(wait_buttons(lambda n: 0 < n < len(menu)), "the gear opens the settings")
+    shot("9-settings")
+    adb("shell", "input", "tap", "6", "1200")           # тап мимо карточки закрывает окно
+    check(wait_buttons(lambda n: n == len(menu)), "a tap beside the card closes the settings")
 
     send = boxes(screen(), SEND)[0]
     tap((40, send[1], send[0] - 20, send[3]))

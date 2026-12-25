@@ -61,6 +61,11 @@ class WinterScene(Widget):
         self.movers, self.shade = [], []
         self.rng = random.Random(11)
         self.t = 0.0
+        # Погода — отдельная настройка: выключили, эффекты уходят, сцена остаётся.
+        self.effects = True
+        self.wind = 0.0        # ветер на этом кадре: порывы, а не ровный поток
+        self.gust = 0.0        # сила текущего порыва
+        self.flash_alpha = 0.0 # вспышка молнии в грозу
         self.base = (1.0, 1.0)
         self.precip = InstructionGroup()
         with self.canvas:
@@ -78,6 +83,15 @@ class WinterScene(Widget):
             self.mist_colour = Color(0.86, 0.91, 0.98, 0.05)
             self.mist = [Ellipse(size=(0, 0)) for _ in range(2)]
             self.canvas.add(self.precip)
+            # Звёзды ясной ночи: живые точки, а не ровная заливка.
+            self.stars, self.star_colours = [], []
+            for _ in range(26):
+                self.star_colours.append(Color(1, 1, 1, 0))
+                self.stars.append(Ellipse(size=(0, 0)))
+            self.star_seed = [self.rng.uniform(0, 6.3) for _ in self.stars]
+            # Вспышка молнии: один прямоугольник на весь кадр, виден только в грозу.
+            self.flash_colour = Color(0.92, 0.96, 1.0, 0.0)
+            self.flash = Rectangle(size=(0, 0))
         self.bind(pos=self.place, size=self.layout)
         self.set_weather({})
         Clock.schedule_interval(self.tick, 1 / 40)
@@ -119,6 +133,20 @@ class WinterScene(Widget):
         self.high_colour.a = 0
 
     # --- погода -----------------------------------------------------------
+    def set_effects(self, on):
+        """Настройка «погода»: выключено — ни снега, ни дождя, ни вспышек."""
+        self.effects = bool(on)
+        if not self.effects:
+            self.precip.clear()
+            self.movers = []
+            self.flash_colour.a = 0.0
+            for star in self.star_colours:
+                star.a = 0.0
+        elif not self.movers:
+            self.build_precipitation()
+        self.place()
+        return self.effects
+
     def set_weather(self, weather):
         weather = weather or {}
         period = weather.get("period") or "night"
@@ -131,6 +159,8 @@ class WinterScene(Widget):
     def build_precipitation(self):
         self.precip.clear()
         self.movers = []
+        if not self.effects:
+            return
         width, height = max(self.width, dp(320)), max(self.height, dp(480))
         if self.weather in RAIN:
             # Дождь: косые штрихи, летят быстро и вбок.
@@ -215,8 +245,35 @@ class WinterScene(Widget):
             ellipse.pos = (self.x - width * 0.2 + shift,
                            self.y + height * (0.16 + 0.09 * index))
         self.mist_colour.a = 0.06 if self.weather in ("fog", "snow", "storm", "clouds", "rain") else 0.035
+        # Ветер живой: ровный поток плюс порывы, которые приходят волной.
+        base_wind = WIND.get(self.weather, 10) if self.effects else 0.0
+        swell = 0.55 + 0.45 * math.sin(self.t / 6.7) + 0.22 * math.sin(self.t / 2.3 + 1.7)
+        if self.rng.random() < 0.004 and self.weather in ("storm", "wind", "snow"):
+            self.gust = self.rng.uniform(0.7, 1.8)      # налетел порыв
+        self.gust = max(0.0, self.gust - dt * 0.35)
+        wind = base_wind * max(0.15, swell) + base_wind * self.gust
+        self.wind = wind
+
+        # Звёзды: видны только в ясную ночь и дышат каждая в своём ритме.
+        clear_night = self.effects and self.period == "night" and self.weather == "clear"
+        for index, star in enumerate(self.stars):
+            twinkle = 0.5 + 0.5 * math.sin(self.t * (0.9 + index % 5 * 0.13) + self.star_seed[index])
+            size = dp(1.6 + index % 3)
+            star.size = (size, size)
+            star.pos = (self.x + width * ((index * 37 % 100) / 100),
+                        self.y + height * (0.45 + ((index * 53 % 100) / 100) * 0.5))
+            self.star_colours[index].a = (0.65 * twinkle if clear_night else 0.0)
+
+        # Гроза: короткая вспышка на весь кадр, потом темнота снова.
+        if self.effects and self.weather == "storm" and self.rng.random() < 0.006:
+            self.flash_alpha = self.rng.uniform(0.20, 0.45)
+        if self.flash_alpha > 0:
+            self.flash_alpha = max(0.0, self.flash_alpha - dt * 1.8)
+        self.flash_colour.a = self.flash_alpha
+        self.flash.pos = (self.x, self.y)
+        self.flash.size = (width, height)
+
         # Осадки.
-        wind = WIND.get(self.weather, 10)
         for mover in self.movers:
             mover["y"] += mover["vy"] * dt
             if mover["kind"] == "snow":
