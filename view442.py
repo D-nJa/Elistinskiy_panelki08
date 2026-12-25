@@ -1,5 +1,6 @@
 import json,re,time
-scenes={'city':'@art on|графика|элиста|город|карта|@zone go 15|@live home|@live hall|@live top|@live votes 0|администрация|меню','profile':'профиль|общение|сообщество','service':'автосалон|гараж|транспорт|сервис|сто','apartment':'жизнь|квартира|недвижимость|@flat home|мой дом'}
+# Профиль и сообщество идут без картинки: фото игрока показывает аватарка сверху.
+scenes={'city':'@art on|графика|элиста|город|карта|@zone go 15|@live home|@live hall|@live top|@live votes 0|администрация|меню','service':'автосалон|гараж|транспорт|сервис|сто','apartment':'жизнь|квартира|недвижимость|@flat home|мой дом'}
 scene={x:k for k,v in scenes.items() for x in v.split('|')}
 pattern=re.compile(r'(?m)(?:^|(?<=Вчера: )|(?<=Мэр: )|(?<=голос за )|(?<=Продавец: )|(?<=Владелец: )|(?<=Арендатор: )|(?<= · ))#(\d{1,10})\b')
 def render(c,api,cache,i,cmd,text,board):

@@ -84,13 +84,70 @@ class Rounded:
 
 
 class CardLabel(Rounded, Label):
-    """Ответ игры: тёмная панель с тонкой обводкой."""
+    """Ответ игры: тёмная панель с тонкой обводкой — или фотография раздела под текстом.
+
+    Фотография раздела (банк, улицы, АЗС и остальные) растягивается на всю карточку
+    и притемняется, а текст ложится сверху: так картинка видна и текст читается,
+    без отдельного окна над ответом.
+    """
 
     radius = 18
+    veil = 0.46          # насколько притемнить фотографию под текстом
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.build_panel(colour("paper"), colour("line"))
+        # Фон-картинка рисуется после панели и до текста, в тех же скруглённых краях.
+        with self.canvas.before:
+            StencilPush()
+            self.mask_colour = Color(1, 1, 1, 1)
+            self.mask = RoundedRectangle(radius=[self.radius], size=(0, 0))
+            StencilUse()
+            self.picture_colour = Color(1, 1, 1, 0)
+            self.picture = Rectangle(size=(0, 0))
+            self.veil_colour = Color(0.02, 0.04, 0.09, 0)
+            self.veil = Rectangle(size=(0, 0))
+            StencilUnUse()
+            StencilPop()
+        self.bind(pos=self.paint_picture, size=self.paint_picture)
+
+    def set_backdrop(self, path):
+        """Фотография раздела как фон ответа. Пусто — обычная панель."""
+        texture = None
+        if path:
+            try:
+                texture = CoreImage(path, nocache=True).texture
+            except Exception:
+                Logger.exception("Panelki: no backdrop %s", path)
+        if texture is None or not texture.size[0]:
+            self.picture.texture = None
+            self.picture_colour.a = 0
+            self.veil_colour.a = 0
+            self.picture.size = (0, 0)
+            return False
+        self.picture.texture = texture
+        self.picture_colour.a = 1
+        self.veil_colour.a = self.veil
+        self.paint_picture()
+        return True
+
+    def paint_picture(self, *_):
+        radius = dp(18)
+        self.mask.pos, self.mask.size = self.pos, self.size
+        self.mask.radius = [radius]
+        self.veil.pos, self.veil.size = self.pos, self.size
+        texture = self.picture.texture
+        if not texture or not (self.width and self.height):
+            return
+        image_width, image_height = texture.size
+        if not (image_width and image_height):
+            return
+        # Картинка закрывает карточку целиком (как обложка), лишнее обрезается краями.
+        scale = max(self.width / image_width, self.height / image_height)
+        size = (image_width * scale, image_height * scale)
+        self.picture.size = size
+        self.picture.pos = (self.x + (self.width - size[0]) / 2,
+                            self.y + (self.height - size[1]) / 2)
 
 
 class PanelButton(Rounded, Button):
@@ -316,10 +373,10 @@ class PlayerCard(Rounded, BoxLayout):
     radius = 18
 
     def __init__(self, **kwargs):
-        super().__init__(orientation="horizontal", size_hint_y=None, height=dp(72),
-                         padding=(dp(10), dp(7)), spacing=dp(12), **kwargs)
+        super().__init__(orientation="horizontal", size_hint_y=None, height=dp(78),
+                         padding=(dp(10), dp(8)), spacing=dp(12), **kwargs)
         self.build_panel(colour("paper"), colour("line"))
-        self.avatar = Avatar(size=(dp(46), dp(46)))
+        self.avatar = Avatar(size=(dp(54), dp(54)))
         right = BoxLayout(orientation="vertical", spacing=dp(3))
         self.who = Label(text="", markup=True, font_size=sp(9), bold=True, halign="left",
                          valign="middle", color=colour("ink_soft"), size_hint_y=None, height=dp(12))
@@ -959,12 +1016,24 @@ class PanelkiApp(App):
         threading.Thread(target=self.ask_for_update, daemon=True).start()
 
     def ask_for_update(self, ask=False):
-        """Спросить сервер. ask — игрок сам нажал «Обновление» в настройках."""
-        found = updater.check(updater.VERSION)
+        """Спросить сервер. ask — игрок сам нажал «Обновление» в настройках.
+
+        Файл версии лежит в закрытом репозитории: без входа телефон его не прочитает.
+        Поэтому при неудаче честно открываем страницу релизов, а не пишем, что
+        обновлений нет.
+        """
+        found, alive = updater.poll(updater.VERSION)
         if found:
             Clock.schedule_once(lambda dt: self.show_update(found), 0)
-        elif ask:
+        elif not ask:
+            return
+        elif alive:
             Clock.schedule_once(lambda dt: self.toast("Обновлений нет: стоит последняя версия"), 0)
+        else:
+            def tell(_dt):
+                self.toast("Проверить не удалось — открываю страницу обновлений")
+                open_link(updater.releases_page())
+            Clock.schedule_once(tell, 0)
 
     def check_now(self):
         """Кнопка «Обновление» в настройках: проверяем ещё раз, не мешая игре."""
@@ -1038,12 +1107,8 @@ class PanelkiApp(App):
             self.play("профиль")
 
     def apply_profile(self):
-        """Фото героя по полу — в карточке игрока и на экране профиля."""
+        """Фото игрока живёт в аватарке сверху: экран профиля — только текст."""
         self.stats.show_profile(self.settings)
-        try:
-            self.game.pictures["profile"] = PIECES / self.settings.avatar()
-        except Exception:
-            Logger.exception("Panelki: profile picture")
 
     def open_admin(self, *_):
         """Секретный код 37473: открываем панель администратора игры."""
@@ -1084,11 +1149,22 @@ class PanelkiApp(App):
         self.last_picture = (path, title)
         if not path:
             self.picture.hide()
+            self.answer.set_backdrop(None)
             return
+        if Path(path).stem.startswith("car"):
+            # Машина вырезана из фона: она показывается отдельным окном под текстом.
+            self.answer.set_backdrop(None)
+            if self.settings.graphics:
+                self.picture.show_image(path, title)
+            else:
+                self.picture.show_hint(title, "графика выключена: включить в настройках ⚙")
+            return
+        # Фотография раздела: она становится фоном ответа, текст ложится поверх.
+        self.picture.hide()
         if self.settings.graphics:
-            self.picture.show_image(path, title)
+            self.answer.set_backdrop(path)
         else:
-            self.picture.show_hint(title, "графика выключена: включить в настройках ⚙")
+            self.answer.set_backdrop(None)
 
     def play(self, text, payload=None):
         try:

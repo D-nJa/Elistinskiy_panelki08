@@ -7,7 +7,7 @@ import json
 import re
 
 # Версия этой сборки. Меняется вместе с version.json в корне репозитория.
-VERSION = "1.3"
+VERSION = "1.4"
 # Готовая ссылка на файл версии последнего релиза: её не надо обновлять вручную.
 MANIFEST = "https://github.com/D-nJa/Elistinskiy_panelki08/releases/latest/download/version.json"
 APK = "elistinskie-panelki.apk"
@@ -61,6 +61,24 @@ def check(current=VERSION, url=MANIFEST, timeout=TIMEOUT):
     if not found or not is_newer(found["version"], current):
         return None
     return found
+
+
+def poll(current=VERSION, url=MANIFEST, timeout=TIMEOUT):
+    """(обновление или None, удалось ли вообще спросить сервер).
+
+    Файл версии лежит в закрытом репозитории, и телефон без входа его не прочитает.
+    Тогда честно говорим «проверить не удалось» и ведём на страницу релизов, а не
+    врём «стоит последняя версия».
+    """
+    found = load(url, timeout)
+    if found is None:
+        return None, False
+    return (found if is_newer(found["version"], current) else None), True
+
+
+def releases_page(repository="D-nJa/Elistinskiy_panelki08"):
+    """Страница последнего релиза: открывается в браузере телефона."""
+    return f"https://github.com/{repository}/releases/latest"
 
 
 def page(version, repository="D-nJa/Elistinskiy_panelki08"):
