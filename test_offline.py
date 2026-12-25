@@ -195,6 +195,65 @@ class NinetiesTest(unittest.TestCase):
                 self.assertTrue(game.send(command)["picture"].endswith("car12.png"), command)
             game.close()
 
+    def test_the_profile_screen_is_text_only(self):
+        """Фото игрока показывается аватаркой сверху, а не картинкой в профиле."""
+        with tempfile.TemporaryDirectory() as save_dir:
+            game = OfflineGame(save_dir)
+            game.send("меню")
+            for command in ("профиль", "общение", "сообщество"):
+                screen = game.send(command)
+                self.assertIsNone(screen["picture"], command)
+                self.assertTrue(screen["text"].strip(), command)
+            game.close()
+
+    def test_the_admin_panel_has_no_system_section_and_no_engine_version(self):
+        """Раздел «Система» убран, а «5.2.1» больше нигде не показывается."""
+        with tempfile.TemporaryDirectory() as save_dir:
+            game = OfflineGame(save_dir)
+            game.send("меню")
+            game.db.execute("INSERT OR REPLACE INTO member(id,role) VALUES(?,5)", (1,))
+            game.db.commit()
+            panel = game.send("админ")
+            labels = [item["label"] for row in panel["buttons"] for item in row]
+            joined = " ".join(labels).lower()
+            self.assertNotIn("система", joined)
+            self.assertNotIn("5.2.1", panel["text"])
+            for row in panel["buttons"]:
+                for item in row:
+                    if "акции" in item["label"].lower():
+                        inner = game.send(item["label"], item.get("payload"))
+                        self.assertNotIn("5.2.1", inner["text"])
+            more = game.send("ещё")
+            self.assertNotIn("5.2.1", more["text"])
+            self.assertNotIn("Версия игры", more["text"])
+            game.close()
+
+    def test_the_update_check_admits_it_could_not_ask(self):
+        """Закрытый репозиторий: проверка честно говорит «не удалось», а не «последняя версия»."""
+        import updater
+        found, alive = updater.poll("1.4", url="https://example.invalid/version.json", timeout=1)
+        self.assertIsNone(found)
+        self.assertFalse(alive)
+        self.assertTrue(updater.releases_page().endswith("/releases/latest"))
+        self.assertTrue(updater.is_newer("1.5", "1.4"))
+        self.assertFalse(updater.is_newer("1.4", "1.4"))
+        data = updater.manifest('{"version": "1.5", "notes": "тест", "url": "https://x/y.apk"}')
+        self.assertEqual(data["version"], "1.5")
+        self.assertIsNone(updater.manifest("не json"))
+
+    def test_the_app_icon_is_the_new_picture(self):
+        """Значок, слои и заставка — из присланной картины, края заставки — цвет старта."""
+        import pathlib
+        folder = pathlib.Path(__file__).with_name("icons")
+        for name in ("icon.png", "foreground.png", "background.png", "presplash.jpg", "source.jpg"):
+            path = folder / name
+            self.assertTrue(path.exists(), name)
+            self.assertGreater(path.stat().st_size, 1_000, name)
+        # У слоя значка и у значка углы прозрачные: лаунчер режет их по своей форме.
+        self.assertEqual((folder / "foreground.png").read_bytes()[25], 6)
+        self.assertEqual((folder / "icon.png").read_bytes()[25], 6)
+        self.assertLess((folder / "presplash.jpg").stat().st_size, 900_000)
+
     def test_settings_screen_keeps_letters_mail_and_community(self):
         """«Графика» и «Кнопки» ушли в окно настроек: на экране остались письма, почта, общение."""
         with tempfile.TemporaryDirectory() as save_dir:
@@ -339,8 +398,9 @@ class InterfaceTest(unittest.TestCase):
                       "on_profile=self.open_profile", "on_code=self.open_admin",
                       "class ProfileOverlay(Sheet)", "def apply_profile"):
             self.assertIn(piece, source, piece)
-        # Картинка профиля подменяется по полу игрока, а не остаётся одной на всех.
-        self.assertIn('self.game.pictures["profile"] = PIECES / self.settings.avatar()', source)
+        # Фото игрока живёт в аватарке и зависит от пола; сам профиль — только текст.
+        self.assertIn("self.avatar.show(profile.face() if profile.ready else None)", source)
+        self.assertNotIn('self.game.pictures["profile"]', source)
 
     def test_the_weather_effects_can_be_switched_off(self):
         source = self.read("winter.py")
@@ -416,7 +476,7 @@ class InterfaceTest(unittest.TestCase):
         for name in ("bank", "work", "hospital", "shop", "farm", "steppe", "hall", "business",
                      "crew", "market", "ratings", "money", "apartment", "streets", "fuel",
                      "dealer", "garage", "service", "phone", "settings",
-                     "male", "female", "male_face", "female_face", "profile"):
+                     "male", "female", "male_face", "female_face"):
             path = folder / f"{name}.jpg"
             self.assertTrue(path.exists(), f"нет картинки {name}.jpg")
             self.assertEqual(path.read_bytes()[:2], b"\xff\xd8", name)
@@ -468,7 +528,7 @@ class UpdateTest(unittest.TestCase):
 
     def test_the_game_asks_the_server_and_shows_the_window(self):
         source = (Path(__file__).with_name("main.py")).read_text(encoding="utf-8")
-        self.assertIn("updater.check(updater.VERSION)", source)   # спрашиваем сервер
+        self.assertIn("updater.poll(updater.VERSION)", source)   # спрашиваем сервер и знаем, ответил ли он
         self.assertIn("Clock.schedule_once(self.check_updates", source)
         self.assertIn("class UpdateOverlay", source)              # окно обновления
         self.assertIn("updater.link(found)", source)              # кнопка «Скачать»

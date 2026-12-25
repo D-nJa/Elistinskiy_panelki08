@@ -14,7 +14,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 PACKAGE = "ru.panelki.elistinskiepanelki"
 ACTIVITY = PACKAGE + "/org.kivy.android.PythonActivity"
@@ -39,6 +39,8 @@ def palette(name, fallback):
 BUTTON, SEND = palette("paper_dark", (0xDF, 0xCB, 0xA2)), palette("stamp", (0x9C, 0x6A, 0x16))
 # Плашка шестерёнки: свой цвет, чтобы её можно было найти на снимке.
 GEAR = palette("chip", (0x1B, 0x27, 0x40))
+# Фон карточек: по нему видно, что на экране вообще есть панели.
+CARD = palette("paper", (0x18, 0x24, 0x3C))
 STEP = 4  # the screenshot is examined in cells of 4x4 pixels
 
 # Set from the command line in main(). The update check imports this file and
@@ -106,12 +108,26 @@ def annotate(kind, title, text):
     print(f"::{kind} title={title}::{text}", flush=True)
 
 
+def tail(lines=25):
+    """Последние строки logcat приложения: их видно на странице запуска."""
+    text = [line for line in log().splitlines() if line.strip()]
+    return "\n".join(text[-lines:])[-2500:]
+
+
+def census():
+    """Что вообще видно на экране: по этим числам понятно, чей это экран."""
+    image = screen()
+    return (f"экранов на снимке: карточки={len(boxes(image, CARD))} "
+            f"кнопки={len(boxes(image, BUTTON))} золото={len(boxes(image, SEND))} "
+            f"плашки={len(boxes(image, GEAR))}")
+
+
 def check(condition, message):
     print(("OK    " if condition else "FAIL  ") + message, flush=True)
     if not condition:
         screen().save(shots / "failure.png")
         print(log(), flush=True)
-        annotate("error", f"Android test failed ({abi})", f"{message}\n\n{log()[-3000:]}")
+        annotate("error", f"Android test failed ({abi})", f"{message}\n{census()}\n\n{tail(40)}")
         sys.exit(1)
     passed.append(message)
 
@@ -151,6 +167,16 @@ def install():
     return False
 
 
+def frame():
+    """Грубый снимок экрана: по нему видно, что экран сменился, даже когда кнопок столько же."""
+    return screen().resize((72, 144)).convert("L")
+
+
+def differs(before, limit=12):
+    diff = ImageChops.difference(frame(), before).point(lambda value: 255 if value > limit else 0)
+    return bool(diff.getbbox())
+
+
 def wait_buttons(test, seconds=30):
     return wait_for(lambda: test(len(boxes(screen(), BUTTON))), seconds)
 
@@ -188,16 +214,28 @@ def gone():
 def main():
     adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
     check(install(), f"{apk.name} installs")
+    annotate("notice", f"installed ({abi})", "APK на эмуляторе")
     check(f"primaryCpuAbi={abi}" in adb("shell", "dumpsys", "package", PACKAGE), f"its {abi} part is used")
     adb("logcat", "-c")
     launch()
+    time.sleep(6)
+    annotate("notice", f"start log ({abi})", tail(30) or "logcat пуст")
     check(wait_buttons(lambda n: n >= 12, 240), "the game starts and shows the main menu")
     menu = boxes(shot("1-menu"), BUTTON)
     before = player()
 
+    menu_view = frame()
     tap(menu[1])
-    check(wait_buttons(lambda n: n != len(menu)), "a button opens another screen")
-    work = boxes(shot("2-work"), BUTTON)
+    # Считаем не кнопки (на разных экранах их бывает поровну), а сам кадр.
+    check(wait_for(lambda: differs(menu_view), 30), "a button opens another screen")
+    # Новая картинка раздела рисуется на карточке ответа: приложение не должно падать.
+    check(not crashed(), "a section with its picture opens without errors")
+    check(wait_for(lambda: bool(boxes(screen(), BUTTON)), 20), "the section shows its buttons")
+    section = shot("2-work")
+    work = boxes(section, BUTTON)
+    # Фотография раздела лежит под текстом: в карточке ответа много цветов, а не плитка.
+    photo = section.crop((0, 0, section.width, work[0][1]))
+    annotate("notice", f"section picture ({abi})", f"цветов в карточке ответа: {len(set(photo.getdata()))}")
     tap(work[0])
     time.sleep(3)
     check(wait_for(lambda: player()[1] == before[1] + 1, 30), "a shift is worked and saved")
@@ -281,4 +319,13 @@ def main():
 if __name__ == "__main__":
     apk, shots, abi = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
     shots.mkdir(parents=True, exist_ok=True)
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except BaseException:
+        import traceback
+        text = traceback.format_exc()[-3000:]
+        print(text, flush=True)
+        annotate("error", f"the test script stopped ({abi})", text)
+        sys.exit(1)
