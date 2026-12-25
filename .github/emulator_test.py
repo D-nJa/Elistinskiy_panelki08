@@ -106,12 +106,18 @@ def annotate(kind, title, text):
     print(f"::{kind} title={title}::{text}", flush=True)
 
 
+def tail(lines=25):
+    """Последние строки logcat приложения: их видно на странице запуска."""
+    text = [line for line in log().splitlines() if line.strip()]
+    return "\n".join(text[-lines:])[-2500:]
+
+
 def check(condition, message):
     print(("OK    " if condition else "FAIL  ") + message, flush=True)
     if not condition:
         screen().save(shots / "failure.png")
         print(log(), flush=True)
-        annotate("error", f"Android test failed ({abi})", f"{message}\n\n{log()[-3000:]}")
+        annotate("error", f"Android test failed ({abi})", f"{message}\n\n{tail()}")
         sys.exit(1)
     passed.append(message)
 
@@ -188,9 +194,12 @@ def gone():
 def main():
     adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
     check(install(), f"{apk.name} installs")
+    annotate("notice", f"installed ({abi})", "APK на эмуляторе")
     check(f"primaryCpuAbi={abi}" in adb("shell", "dumpsys", "package", PACKAGE), f"its {abi} part is used")
     adb("logcat", "-c")
     launch()
+    time.sleep(6)
+    annotate("notice", f"start log ({abi})", tail(30) or "logcat пуст")
     check(wait_buttons(lambda n: n >= 12, 240), "the game starts and shows the main menu")
     menu = boxes(shot("1-menu"), BUTTON)
     before = player()
@@ -281,4 +290,13 @@ def main():
 if __name__ == "__main__":
     apk, shots, abi = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
     shots.mkdir(parents=True, exist_ok=True)
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except BaseException:
+        import traceback
+        text = traceback.format_exc()[-3000:]
+        print(text, flush=True)
+        annotate("error", f"the test script stopped ({abi})", text)
+        sys.exit(1)
