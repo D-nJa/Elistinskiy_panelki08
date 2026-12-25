@@ -1149,11 +1149,11 @@ class PanelkiApp(App):
         self.last_picture = (path, title)
         if not path:
             self.picture.hide()
-            self.answer.set_backdrop(None)
+            self.backdrop(None)
             return
         if Path(path).stem.startswith("car"):
             # Машина вырезана из фона: она показывается отдельным окном под текстом.
-            self.answer.set_backdrop(None)
+            self.backdrop(None)
             if self.settings.graphics:
                 self.picture.show_image(path, title)
             else:
@@ -1161,10 +1161,15 @@ class PanelkiApp(App):
             return
         # Фотография раздела: она становится фоном ответа, текст ложится поверх.
         self.picture.hide()
-        if self.settings.graphics:
-            self.answer.set_backdrop(path)
-        else:
-            self.answer.set_backdrop(None)
+        self.backdrop(path if self.settings.graphics else None)
+
+    def backdrop(self, path):
+        """Фотография раздела под текстом. Сломанная картинка не должна ронять игру."""
+        try:
+            return self.answer.set_backdrop(path)
+        except Exception:
+            Logger.exception("Panelki: the section picture %s is not drawn", path)
+            return False
 
     def play(self, text, payload=None):
         try:

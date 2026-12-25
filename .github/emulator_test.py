@@ -39,6 +39,8 @@ def palette(name, fallback):
 BUTTON, SEND = palette("paper_dark", (0xDF, 0xCB, 0xA2)), palette("stamp", (0x9C, 0x6A, 0x16))
 # Плашка шестерёнки: свой цвет, чтобы её можно было найти на снимке.
 GEAR = palette("chip", (0x1B, 0x27, 0x40))
+# Фон карточек: по нему видно, что на экране вообще есть панели.
+CARD = palette("paper", (0x18, 0x24, 0x3C))
 STEP = 4  # the screenshot is examined in cells of 4x4 pixels
 
 # Set from the command line in main(). The update check imports this file and
@@ -112,12 +114,20 @@ def tail(lines=25):
     return "\n".join(text[-lines:])[-2500:]
 
 
+def census():
+    """Что вообще видно на экране: по этим числам понятно, чей это экран."""
+    image = screen()
+    return (f"экранов на снимке: карточки={len(boxes(image, CARD))} "
+            f"кнопки={len(boxes(image, BUTTON))} золото={len(boxes(image, SEND))} "
+            f"плашки={len(boxes(image, GEAR))}")
+
+
 def check(condition, message):
     print(("OK    " if condition else "FAIL  ") + message, flush=True)
     if not condition:
         screen().save(shots / "failure.png")
         print(log(), flush=True)
-        annotate("error", f"Android test failed ({abi})", f"{message}\n\n{tail()}")
+        annotate("error", f"Android test failed ({abi})", f"{message}\n{census()}\n\n{tail(40)}")
         sys.exit(1)
     passed.append(message)
 
@@ -206,7 +216,14 @@ def main():
 
     tap(menu[1])
     check(wait_buttons(lambda n: n != len(menu)), "a button opens another screen")
-    work = boxes(shot("2-work"), BUTTON)
+    # Новая картинка раздела рисуется на карточке ответа: приложение не должно падать.
+    check(not crashed(), "a section with its picture opens without errors")
+    def section_buttons():
+        found = boxes(screen(), BUTTON)
+        return found if 0 < len(found) != len(menu) else []
+
+    check(wait_for(lambda: bool(section_buttons()), 20), "the section shows its buttons")
+    work = shot("2-work") and section_buttons()
     tap(work[0])
     time.sleep(3)
     check(wait_for(lambda: player()[1] == before[1] + 1, 30), "a shift is worked and saved")
