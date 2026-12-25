@@ -159,6 +159,15 @@ class PanelInput(Rounded, TextInput):
 ICON_AND_WORD = re.compile(r"^(\S{1,2})\s+(.+)$")
 
 
+EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2190-\u21ff\u2300-\u23ff\u25a0-\u27bf"
+                  "\u2b00-\u2bff\ufe0f\u2600-\u26ff]+")
+
+
+def strip_emoji(label):
+    """Подпись кнопки без значка: настройка «Кнопки» выключает эмодзи."""
+    return re.sub(r"\s+", " ", EMOJI.sub(" ", label or "")).strip()
+
+
 def tile(label):
     """Плитка меню: значок сверху, подпись снизу — как в современном интерфейсе."""
     found = ICON_AND_WORD.match(label)
@@ -476,7 +485,8 @@ class PictureFrame(FloatLayout):
         self.picture.pos = (self.x + (width - size[0]) / 2, self.y + (height - size[1]) / 2)
 
     def open_frame(self):
-        self.height = dp(190)
+        # Картинка компактная: текст ответа стоит выше неё и всегда виден.
+        self.height = dp(156)
         self.opacity = 1
 
     def show_image(self, path, title=""):
@@ -588,7 +598,9 @@ class Sheet(FloatLayout):
         self.title = Label(text=markup(title), markup=True, font_size=sp(16), bold=True,
                            halign="left", valign="middle", color=colour("gold"))
         self.title.bind(size=lambda inst, val: setattr(inst, "text_size", val))
-        self.close = PanelButton(text=markup("✕"), size_hint=(None, 1), width=dp(34), font_size=sp(13))
+        # ✕ (U+2715) в шрифтах игры отсутствует и рисовался пустым местом:
+        # крестик закрытия был невидим. ✖ есть и в Twemoji, и в DejaVu.
+        self.close = PanelButton(text=markup("✖"), size_hint=(None, 1), width=dp(36), font_size=sp(14))
         self.close.bind(on_release=lambda *_: self.dismiss())
         head.add_widget(self.title)
         head.add_widget(self.close)
@@ -669,13 +681,16 @@ class SettingsOverlay(Sheet):
     """Настройки игры одной карточкой: графика, погода, профиль и секретный код."""
 
     def __init__(self, settings, on_change, on_profile, on_code, on_update, **kwargs):
-        super().__init__("НАСТРОЙКИ", dp(342), **kwargs)
+        super().__init__("НАСТРОЙКИ", dp(384), **kwargs)
         self.settings = settings
         self.on_change = on_change
         self.on_code = on_code
 
+        # Первым делом — то, что чаще всего крутят: графика, кнопки и погода.
         self.graphics = self.switch("Графика")
         self.graphics.bind(on_release=lambda *_: self.flip("graphics", self.graphics))
+        self.icons = self.switch("Кнопки")
+        self.icons.bind(on_release=lambda *_: self.flip("icons", self.icons))
         self.weather = self.switch("Погода")
         self.weather.bind(on_release=lambda *_: self.flip("weather", self.weather))
         self.refresh()
@@ -708,6 +723,7 @@ class SettingsOverlay(Sheet):
 
     def refresh(self):
         switched(self.graphics, self.settings.graphics)
+        switched(self.icons, self.settings.icons)
         switched(self.weather, self.settings.weather)
 
     def flip(self, key, button):
@@ -841,7 +857,9 @@ class PanelkiApp(App):
         self.card = CarCard()
         self.answer_box = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(10))
         self.answer_box.bind(minimum_height=self.answer_box.setter("height"))
-        for widget in (self.picture, self.card, self.answer):
+        # Порядок как просили: сначала карточка и текст, картинка — под текстом.
+        # Раньше картинка стояла первой, съедала пол-экрана, и текст уходил вниз.
+        for widget in (self.card, self.answer, self.picture):
             self.answer_box.add_widget(widget)
         self.answer_scroll.add_widget(self.answer_box)
         root.add_widget(self.answer_scroll)
@@ -900,6 +918,7 @@ class PanelkiApp(App):
         return False
 
     def render(self, result):
+        self.last_result = result
         text = result.get("text", "")
         weather = result.get("weather") or {}
         values, rest = chips(text)
@@ -919,7 +938,8 @@ class PanelkiApp(App):
         for row in rows_for(self.items, 3):
             row_box = GridLayout(cols=max(1, len(row)), spacing=dp(7), size_hint_y=None, height=dp(52))
             for item in row:
-                btn = PanelButton(text=tile(item["label"].upper()), font_size=sp(11))
+                label = item["label"] if self.settings.icons else strip_emoji(item["label"])
+                btn = PanelButton(text=tile(label.upper()), font_size=sp(11))
                 btn.bind(on_release=lambda instance, data=item: self.send_button(data))
                 row_box.add_widget(btn)
             self.buttons_box.add_widget(row_box)
@@ -988,6 +1008,11 @@ class PanelkiApp(App):
             # Выключили графику — вместо картинки плитка с подписью экрана, не пустота.
             self.show_picture(*self.last_picture)
             self.toast("Графика включена" if value else "Графика выключена")
+        elif key == "icons":
+            # Значки на кнопках: экран перерисовывается сразу, без перезапуска.
+            if getattr(self, "last_result", None):
+                self.render(self.last_result)
+            self.toast("Кнопки со значками" if value else "Кнопки без значков")
 
     def open_profile(self, screen=False, *_):
         """Создание профиля: пол и возраст. Открывается из настроек и при первом «Профиле».
