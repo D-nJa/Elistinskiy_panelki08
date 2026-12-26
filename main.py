@@ -1,4 +1,5 @@
 import re
+import time
 from pathlib import Path
 
 from kivy.config import Config
@@ -28,6 +29,7 @@ from kivy.utils import get_color_from_hex, platform
 
 from offline_engine import OfflineGame
 import profile_store
+import ticker as ticker_text
 import updater
 from pretty import chips, format_answer, moment, rows_for
 from winter import WinterScene
@@ -870,6 +872,104 @@ class Toast(Rounded, Label):
         self.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - dp(20), val[1])))
 
 
+class LoadBar(Widget):
+    """Полоска загрузки: дорожка и золотая заливка, которая ползёт сама."""
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("size_hint", (1, None))
+        kwargs.setdefault("height", dp(6))
+        super().__init__(**kwargs)
+        with self.canvas.before:
+            self.track_colour = Color(*colour("line", 0.65))
+            self.track = RoundedRectangle(radius=[dp(3)])
+        with self.canvas:
+            self.fill_colour = Color(*colour("gold"))
+            self.fill = RoundedRectangle(radius=[dp(3)])
+        self.value = 0.0
+        self.bind(pos=self.paint, size=self.paint)
+        Clock.schedule_once(self.paint, 0)
+
+    def paint(self, *_):
+        self.track.pos, self.track.size = self.pos, self.size
+        self.track.radius = [dp(3)]
+        width = max(0.0, min(1.0, self.value)) * self.width
+        self.fill.pos = self.pos
+        self.fill.size = (width, self.height)
+        self.fill.radius = [dp(3)]
+
+    def go(self, value):
+        self.value = value
+        self.paint()
+
+
+class LoadingVeil(FloatLayout):
+    """Экран загрузки: пока город просыпается, видно название и бегущую полоску.
+
+    Уезжает сам, когда первый экран готов: без него при запуске на секунду
+    показывалась пустая панель «Загрузка города…».
+    """
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.started = time.monotonic()
+        with self.canvas.before:
+            self.veil_colour = Color(*colour("deep"))
+            self.veil = Rectangle()
+            self.halo_colour = Color(* colour("amber", 0.16))
+            self.halo = Ellipse()
+        self.title = Label(text=markup("ЭЛИСТИНСКИЕ\nПАНЕЛЬКИ"), markup=True, bold=True,
+                           font_size=sp(30), color=colour("gold"), halign="center",
+                           valign="middle", size_hint=(None, None), height=dp(84))
+        self.title.bind(size=lambda inst, val: setattr(inst, "text_size", val))
+        self.subtitle = Label(text=markup("Элиста · девяностые"), markup=True, font_size=sp(13),
+                              color=colour("ink_soft"), halign="center", valign="middle",
+                              size_hint=(None, None), height=dp(22))
+        self.subtitle.bind(size=lambda inst, val: setattr(inst, "text_size", val))
+        self.bar = LoadBar(size_hint=(None, None), width=dp(180))
+        self.note = Label(text=markup("город просыпается…"), markup=True, font_size=sp(11),
+                          color=colour("ink_soft"), halign="center", valign="middle",
+                          size_hint=(None, None), height=dp(20))
+        self.note.bind(size=lambda inst, val: setattr(inst, "text_size", val))
+        for widget in (self.title, self.subtitle, self.bar, self.note):
+            self.add_widget(widget)
+        self.bind(pos=self.layout_widgets, size=self.layout_widgets)
+        # Полоска ползёт к 0,92 за полторы секунды: видно, что игра живая, а не залипла.
+        self.step = 0.0
+        self.event = Clock.schedule_interval(self.tick, 1 / 40)
+
+    def layout_widgets(self, *_):
+        self.veil.pos, self.veil.size = self.pos, self.size
+        self.halo.pos = (self.center_x - self.width * 0.7, self.center_y - dp(120))
+        self.halo.size = (self.width * 1.4, dp(240))
+        centre = self.center_x
+        self.title.size = (self.width - dp(40), dp(84))
+        self.title.pos = (self.pos[0] + dp(20), self.center_y + dp(18))
+        self.subtitle.pos = (self.pos[0] + dp(20), self.center_y - dp(14))
+        self.subtitle.size = (self.width - dp(40), dp(22))
+        self.bar.pos = (centre - dp(90), self.center_y - dp(50))
+        self.note.pos = (self.pos[0] + dp(20), self.center_y - dp(78))
+        self.note.size = (self.width - dp(40), dp(20))
+
+    def tick(self, dt):
+        self.step = min(0.92, self.step + dt * 0.62)
+        self.bar.go(self.step)
+
+    def close(self):
+        """Полоска добегает до конца, экран гаснет и убирается из дерева."""
+        if self.event:
+            self.event.cancel()
+            self.event = None
+        self.bar.go(1.0)
+        # Гаснут и фон, и подписи: у каждого виджета своя прозрачность.
+        for widget in [self, self.title, self.subtitle, self.bar, self.note]:
+            Animation(opacity=0, d=0.32).start(widget)
+        Clock.schedule_once(self.detach, 0.34)
+
+    def detach(self, *_):
+        if self.parent:
+            self.parent.remove_widget(self)
+
+
 class PanelkiApp(App):
     title = "Элистинские панельки"
 
@@ -881,6 +981,8 @@ class PanelkiApp(App):
         # Пол, возраст, графика и погода: маленький файл рядом с сохранением игры.
         self.settings = profile_store.Settings(self.user_data_dir)
         self.last_picture = (None, "")
+        self.ticker = None            # живой отсчёт «Осталось N сек.»
+        self.loading = None           # экран загрузки поверх всего
         # Behind every screen: the winter steppe of Elista, alive — snow, light, windows.
         self.scene = WinterScene(size_hint=(1, 1))
         self.stage = FloatLayout()
@@ -946,7 +1048,11 @@ class PanelkiApp(App):
         bottom.add_widget(self.send_btn)
         root.add_widget(bottom)
 
+        self.loading = LoadingVeil()
+        self.stage.add_widget(self.loading)
         self.render(self.game.start())
+        # Загрузка держится хотя бы секунду: иначе полоска мигала и не читалась.
+        Clock.schedule_once(lambda dt: self.loading and self.loading.close(), 1.0)
         self.stats.show_profile(self.settings)
         # Профиль создаётся один раз: напоминаем, где это сделать.
         if not self.settings.ready:
@@ -989,6 +1095,7 @@ class PanelkiApp(App):
         self.scene.set_weather(weather)
         title = next((line for line in rest.split("\n") if line.strip()), "")
         self.answer.text = decorate(format_answer(rest))
+        self.start_countdown(rest)
         self.show_picture(result.get("picture"), title)
         self.card.show(result.get("car"))
         # Кнопка «Настройки» на экранах движка дублировала шестерёнку сверху: убираем её,
@@ -1010,6 +1117,35 @@ class PanelkiApp(App):
         self.answer_scroll.opacity = 0
         Animation(opacity=1, d=0.22).start(self.answer_scroll)
         Clock.schedule_once(self.fit_scrolls, 0)
+
+    def start_countdown(self, text):
+        """Секунды в ответе тикают сами, а на нуле игра подсказывает, что можно действовать."""
+        if self.ticker:
+            self.ticker.cancel()
+            self.ticker = None
+        spots = ticker_text.marks(text)
+        if not spots:
+            return
+        started = time.monotonic()
+        done = False
+
+        def tick(_dt):
+            nonlocal done
+            passed = int(time.monotonic() - started)
+            self.answer.text = decorate(format_answer(ticker_text.after(text, spots, passed)))
+            if done:
+                return
+            if ticker_text.finished(spots, passed):
+                done = True
+                self.toast("⏰ Время вышло — можно действовать")
+                # Кнопки мигают: видно, что ждать больше нечего, даже не читая строку.
+                self.buttons_scroll.opacity = 0.35
+                Animation(opacity=1, d=0.5).start(self.buttons_scroll)
+                if self.ticker:
+                    self.ticker.cancel()
+                    self.ticker = None
+
+        self.ticker = Clock.schedule_interval(tick, 0.5)
 
     def check_updates(self, *_):
         """Спросить сервер о новой версии в отдельном потоке."""
