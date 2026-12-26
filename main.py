@@ -1059,6 +1059,8 @@ class PanelkiApp(App):
             Clock.schedule_once(lambda dt: self.toast("Создайте профиль: выберите пол и возраст в настройках ⚙"), 2)
         # Обновления проверяются в фоне: играть это не мешает, сети нет — молчим.
         Clock.schedule_once(self.check_updates, 3)
+        # Сцена сама следит за временем: вечер и ночь приходят без нажатий.
+        Clock.schedule_interval(self.refresh_scene, 60)
         return self.stage
 
     def fit_system_bars(self, *_):
@@ -1146,6 +1148,15 @@ class PanelkiApp(App):
                     self.ticker = None
 
         self.ticker = Clock.schedule_interval(tick, 0.5)
+
+    def refresh_scene(self, _dt=0):
+        """Раз в минуту спрашиваем у движка погоду и время: сцена меняется сама."""
+        try:
+            weather = self.game.weather()
+        except Exception:
+            Logger.warning("Scene: погоду узнать не вышло")
+            return
+        self.scene.set_weather(weather)
 
     def check_updates(self, *_):
         """Спросить сервер о новой версии в отдельном потоке."""

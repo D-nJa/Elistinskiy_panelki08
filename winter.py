@@ -1,9 +1,11 @@
-"""Живая сцена игры: зимняя Элиста, снег, дождь и свет в окнах.
+"""Живая сцена игры: зимняя Элиста, погода и свет в окнах.
 
 Фон — нарисованная Элиста: панельки в снегу, хурул на холме, фонари. Сцена
 меняется по времени суток (день, вечер, ночь) плавным переходом, а поверх идёт
-погода из движка: снег, метель, дождь, туман. Сверху и снизу кадр затемнён,
-чтобы панели интерфейса читались на любом фоне.
+погода из движка: снег, метель, дождь, облака, туман и марево в жару. В окнах
+панелек живёт свет: они зажигаются и гаснут по одному, а не все сразу — где
+именно горят окна, знает `windows.json` (его находит `windows.py`). Сверху и
+снизу кадр затемнён, чтобы панели интерфейса читались на любом фоне.
 
 Всё это один холст и один такт на сорок кадров: десятки инструкций вместо
 текстур на кадр и виджетов, чтобы сцена не съедала батарею.
@@ -19,35 +21,12 @@ from kivy.graphics import Color, Ellipse, InstructionGroup, Line, Rectangle
 from kivy.metrics import dp
 from kivy.uix.widget import Widget
 
-SCENES = {"morning": "scene_day.jpg", "day": "scene_day.jpg",
-          "evening": "scene_evening.jpg", "night": "scene_night.jpg"}
+import scene as scenery
+import windows
+
 FOLDER = Path(__file__).with_name("pictures")
 FALLBACK = FOLDER / "elista_winter.jpg"
 WARM = (1.0, 0.78, 0.42)     # свет фонарей и окон
-SNOW = {"snow": 66, "storm": 96, "rain": 0, "fog": 20, "clouds": 30,
-        "wind": 44, "clear": 28, "heat": 0}
-RAIN = {"rain": 96, "storm": 140}
-WIND = {"storm": 190, "wind": 80, "snow": 46, "fog": 10, "clouds": 20,
-        "clear": 8, "rain": 60, "heat": 0}
-
-
-def effect(sky):
-    """What the weather of the game looks like: '🌧 Дождь · +12°C' → 'rain'."""
-    if "Метель" in sky or "Снег" in sky or "Мороз" in sky:
-        return "snow"
-    if "Гроза" in sky:
-        return "storm"
-    if "Дождь" in sky or "Морось" in sky:
-        return "rain"
-    if "Ветер" in sky:
-        return "wind"
-    if "Жара" in sky:
-        return "heat"
-    if "Туман" in sky:
-        return "fog"
-    if "Облачно" in sky:
-        return "clouds"
-    return "clear"
 
 
 class WinterScene(Widget):
@@ -68,11 +47,27 @@ class WinterScene(Widget):
         self.flash_alpha = 0.0 # вспышка молнии в грозу
         self.base = (1.0, 1.0)
         self.precip = InstructionGroup()
+        self.window_spots = windows.load()
+        self.window_rng = random.Random(7)
+        self.live = []         # живые окна этой сцены
+        self.clouds = []       # тёмные облака, ползут по небу
+        self.bands = []        # марево над асфальтом
+        self.fog_colour = None
+        self.fog_rect = None
+        self.windows_pending = False   # окна новой сцены ждут, пока догорит переход
         with self.canvas:
             self.low_colour = Color(1, 1, 1, 1)
             self.low = Rectangle()
             self.high_colour = Color(1, 1, 1, 0)
             self.high = Rectangle()
+            # Слои поверх картинки: облака, живые окна, туман и марево.
+            # Каждый — своя группа, чтобы погоду можно было погасить одной кнопкой.
+            self.cloud_layer = InstructionGroup()
+            self.canvas.add(self.cloud_layer)
+            self.window_layer = InstructionGroup()
+            self.canvas.add(self.window_layer)
+            self.air_layer = InstructionGroup()
+            self.canvas.add(self.air_layer)
             # Затемнение сверху и снизу: четыре полосы вместо градиента, это дёшево.
             for step in range(8):
                 alpha = (0.36, 0.26, 0.16, 0.08)[step] if step < 4 else (0.34, 0.22, 0.12, 0.05)[step - 4]
@@ -92,6 +87,30 @@ class WinterScene(Widget):
             # Вспышка молнии: один прямоугольник на весь кадр, виден только в грозу.
             self.flash_colour = Color(0.92, 0.96, 1.0, 0.0)
             self.flash = Rectangle(size=(0, 0))
+            # Облака: четыре мягких тёмных пятна, ползут по небу и тают в ясный день.
+            for index in range(4):
+                colour = Color(0.05, 0.09, 0.16, 0.0)
+                cloud = Ellipse(size=(0, 0))
+                self.cloud_layer.add(colour)
+                self.cloud_layer.add(cloud)
+                self.clouds.append({"colour": colour, "instr": cloud,
+                                    "y": 0.62 + 0.11 * index,
+                                    "speed": 0.010 + 0.005 * index,
+                                    "phase": self.rng.uniform(0, 1),
+                                    "wide": 0.9 + 0.25 * index})
+            # Туман: одна белая пелена на весь кадр, поверх и окон, и облаков.
+            self.fog_colour = Color(0.86, 0.90, 0.97, 0.0)
+            self.fog_rect = Rectangle(size=(0, 0))
+            self.air_layer.add(self.fog_colour)
+            self.air_layer.add(self.fog_rect)
+            # Марево над асфальтом: три светлые полосы, медленно поднимаются.
+            for index in range(3):
+                colour = Color(1.0, 0.87, 0.64, 0.0)
+                band = Ellipse(size=(0, 0))
+                self.air_layer.add(colour)
+                self.air_layer.add(band)
+                self.bands.append({"colour": colour, "instr": band,
+                                   "phase": index / 3.0, "speed": 0.14 + 0.04 * index})
         self.bind(pos=self.place, size=self.layout)
         self.set_weather({})
         Clock.schedule_interval(self.tick, 1 / 40)
@@ -110,7 +129,7 @@ class WinterScene(Widget):
 
     def select_scene(self):
         """Смена времени суток — с плавным переходом, а не рывком."""
-        name = SCENES[self.period]
+        name = scenery.SCENES[self.period]
         if name == self.scene_name:
             return
         self.scene_name = name
@@ -124,6 +143,8 @@ class WinterScene(Widget):
             return
         self.high.texture = texture
         self.high_colour.a = 0
+        # Окна новой сцены зажигаем, когда переход догорит: иначе свет висит на старом кадре.
+        self.windows_pending = True
         fade = Animation(a=1, d=0.9, t="in_out_quad")
         fade.bind(on_complete=self.swap)
         fade.start(self.high_colour)
@@ -131,6 +152,34 @@ class WinterScene(Widget):
     def swap(self, *_):
         self.low.texture = self.high.texture
         self.high_colour.a = 0
+        self.windows_pending = False
+        self.build_windows()
+
+    # --- живые окна -------------------------------------------------------
+    def build_windows(self):
+        """Зажечь окна текущего кадра: тёплый свет и тень, которая его гасит."""
+        self.window_layer.clear()
+        self.live = []
+        if not self.effects or not self.window_spots:
+            return
+        picked = windows.pick(self.window_spots, self.scene_name,
+                              scenery.windows_for(self.period), self.window_rng)
+        for x, y, size in picked:
+            dim_colour = Color(0.01, 0.02, 0.05, 0.0)
+            dim = Ellipse(size=(0, 0))
+            glow_colour = Color(1.0, 0.84, 0.52, 0.0)
+            glow = Ellipse(size=(0, 0))
+            self.window_layer.add(dim_colour)
+            self.window_layer.add(dim)
+            self.window_layer.add(glow_colour)
+            self.window_layer.add(glow)
+            self.live.append({"x": x, "y": y, "size": size,
+                              "dim_colour": dim_colour, "dim": dim,
+                              "glow_colour": glow_colour, "glow": glow,
+                              "phase": self.rng.uniform(0, 6.3),
+                              "rate": self.rng.uniform(0.09, 0.26),
+                              "cut": self.rng.uniform(0.25, 0.6),
+                              "value": 1.0})
 
     # --- погода -----------------------------------------------------------
     def set_effects(self, on):
@@ -144,15 +193,18 @@ class WinterScene(Widget):
                 star.a = 0.0
         elif not self.movers:
             self.build_precipitation()
+        self.build_windows()
         self.place()
         return self.effects
 
     def set_weather(self, weather):
         weather = weather or {}
         period = weather.get("period") or "night"
-        self.period = period if period in SCENES else "night"
-        self.weather = effect(weather.get("sky") or "")
+        self.period = period if period in scenery.SCENES else "night"
+        self.weather = scenery.effect(weather.get("sky") or "")
         self.select_scene()
+        if not self.windows_pending:
+            self.build_windows()
         self.build_precipitation()
         self.place()
 
@@ -162,9 +214,9 @@ class WinterScene(Widget):
         if not self.effects:
             return
         width, height = max(self.width, dp(320)), max(self.height, dp(480))
-        if self.weather in RAIN:
+        if scenery.drops(self.weather):
             # Дождь: косые штрихи, летят быстро и вбок.
-            for _ in range(RAIN[self.weather]):
+            for _ in range(scenery.drops(self.weather)):
                 colour = Color(0.76, 0.86, 0.97, self.rng.uniform(0.16, 0.40))
                 streak = Line(width=dp(self.rng.uniform(0.8, 1.6)))
                 self.precip.add(colour)
@@ -176,7 +228,7 @@ class WinterScene(Widget):
                                     "length": dp(self.rng.uniform(9, 18))})
             return
         # Снег в два плана: мелкий дальний и крупные мягкие хлопья впереди.
-        for _ in range(SNOW.get(self.weather, 28)):
+        for _ in range(scenery.flakes(self.weather)):
             self._flake(width, height, dp(self.rng.uniform(1.3, 3.0)),
                         self.rng.uniform(0.24, 0.72), self.rng.uniform(12, 48), self.rng.uniform(5, 18))
         for _ in range(14):
@@ -246,7 +298,7 @@ class WinterScene(Widget):
                            self.y + height * (0.16 + 0.09 * index))
         self.mist_colour.a = 0.06 if self.weather in ("fog", "snow", "storm", "clouds", "rain") else 0.035
         # Ветер живой: ровный поток плюс порывы, которые приходят волной.
-        base_wind = WIND.get(self.weather, 10) if self.effects else 0.0
+        base_wind = scenery.wind(self.weather) if self.effects else 0.0
         swell = 0.55 + 0.45 * math.sin(self.t / 6.7) + 0.22 * math.sin(self.t / 2.3 + 1.7)
         if self.rng.random() < 0.004 and self.weather in ("storm", "wind", "snow"):
             self.gust = self.rng.uniform(0.7, 1.8)      # налетел порыв
@@ -272,6 +324,48 @@ class WinterScene(Widget):
         self.flash_colour.a = self.flash_alpha
         self.flash.pos = (self.x, self.y)
         self.flash.size = (width, height)
+
+        # Облака: тёмные пятна ползут по небу; в ясный день их нет вовсе.
+        cloud_alpha = scenery.clouds(self.weather) if self.effects else 0.0
+        for index, cloud in enumerate(self.clouds):
+            cloud["phase"] = (cloud["phase"] + dt * cloud["speed"]) % 1.0
+            span = width * cloud["wide"]
+            cloud["instr"].size = (span, height * 0.22)
+            cloud["instr"].pos = (self.x + cloud["phase"] * (width + span) - span,
+                                  self.y + height * cloud["y"] - height * 0.11)
+            cloud["colour"].a = cloud_alpha * (0.30 + 0.12 * index)
+
+        # Туман: белая пелена на весь кадр, дышит медленно.
+        self.fog_rect.pos = (self.x, self.y)
+        self.fog_rect.size = (width, height)
+        self.fog_colour.a = (scenery.fog(self.weather) if self.effects else 0.0) * \
+            (0.88 + 0.12 * math.sin(self.t / 11.0))
+
+        # Марево: в жару над асфальтом поднимаются светлые полосы.
+        heat_alpha = scenery.heat(self.weather) if self.effects else 0.0
+        for index, band in enumerate(self.bands):
+            band["phase"] = (band["phase"] + dt * band["speed"]) % 1.0
+            step = band["phase"]
+            band["instr"].size = (width * 1.1, dp(18))
+            band["instr"].pos = (self.x - width * 0.05 + math.sin(self.t * 1.6 + index * 2.1) * dp(7),
+                                 self.y + height * (0.08 + 0.30 * step))
+            band["colour"].a = heat_alpha * math.sin(math.pi * step) * 0.55
+
+        # Живые окна: светятся, гаснут и снова зажигаются — но не все сразу.
+        for spot in self.live:
+            spot["phase"] += dt * spot["rate"]
+            wave = 0.5 + 0.5 * math.sin(spot["phase"])
+            target = 1.0 if wave > spot["cut"] else 0.0
+            spot["value"] += (target - spot["value"]) * min(1.0, dt * 1.7)
+            size = max(dp(3.0), spot["size"] * bw)
+            centre_x = px + spot["x"] * bw
+            centre_y = py + bh * (1.0 - spot["y"])
+            spot["glow"].size = (size * 2.0, size * 2.0)
+            spot["glow"].pos = (centre_x - size, centre_y - size)
+            spot["glow_colour"].a = 0.26 * spot["value"]
+            spot["dim"].size = (size, size)
+            spot["dim"].pos = (centre_x - size / 2, centre_y - size / 2)
+            spot["dim_colour"].a = 0.34 * (1.0 - spot["value"])
 
         # Осадки.
         for mover in self.movers:
