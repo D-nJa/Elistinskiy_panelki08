@@ -7,7 +7,7 @@ import json
 import re
 
 # Версия этой сборки. Меняется вместе с version.json в корне репозитория.
-VERSION = "1.5"
+VERSION = "1.6"
 # Готовая ссылка на файл версии последнего релиза: её не надо обновлять вручную.
 MANIFEST = "https://github.com/D-nJa/Elistinskiy_panelki08/releases/latest/download/version.json"
 APK = "elistinskie-panelki.apk"

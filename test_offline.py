@@ -201,6 +201,41 @@ class NinetiesTest(unittest.TestCase):
         looks = {(car["kind"], tuple(car["body"])) for car in carspecs.CARS.values()}
         self.assertEqual(len(looks), 50)
 
+    def test_the_seconds_tick_by_themselves(self):
+        """«⏳ Осталось 4 сек.» уменьшается само, а на нуле не уходит в минус."""
+        import ticker
+
+        text = "⏳ Осталось 4 сек."
+        spots = ticker.marks(text)
+        self.assertEqual([value for _, _, value in spots], [4])
+        self.assertEqual(ticker.after(text, spots, 0), "⏳ Осталось 4 сек.")
+        self.assertEqual(ticker.after(text, spots, 3), "⏳ Осталось 1 сек.")
+        self.assertEqual(ticker.after(text, spots, 9), "⏳ Осталось 0 сек.")
+        self.assertFalse(ticker.finished(spots, 3))
+        self.assertTrue(ticker.finished(spots, 4))
+        # Несколько отсчётов в одном ответе и текст без них.
+        many = "Смена через 12 сек. • автобус через 40 сек."
+        spots = ticker.marks(many)
+        self.assertEqual(len(spots), 2)
+        self.assertEqual(ticker.after(many, spots, 5), "Смена через 7 сек. • автобус через 35 сек.")
+        # Движок пишет время по-разному: «сек.», «с», «секунд».
+        for text in ("⏳ Осталось 8 сек.", "Следующая смена через 8 с",
+                     "Смена через 8 секунд."):
+            self.assertEqual([value for _, _, value in ticker.marks(text)], [8], text)
+        shift = "Следующая смена через 8 с"
+        self.assertEqual(ticker.after(shift, ticker.marks(shift), 3),
+                         "Следующая смена через 5 с")
+        self.assertEqual(ticker.marks("Просто ответ без времени."), [])
+        self.assertFalse(ticker.finished([], 5))
+
+    def test_the_app_ticks_and_shows_a_loading_screen(self):
+        """Отсчёт и экран загрузки подключены к приложению, а не лежат мёртвым кодом."""
+        source = (Path(__file__).with_name("main.py")).read_text(encoding="utf-8")
+        self.assertIn("self.start_countdown(rest)", source)
+        self.assertIn("class LoadingVeil(FloatLayout)", source)
+        self.assertIn("self.loading = LoadingVeil()", source)
+        self.assertIn("Clock.schedule_interval(tick, 0.5)", source)
+
     def test_the_scene_survives_an_empty_forecast(self):
         """The scene starts before the game says a word: an empty forecast must not crash."""
         source = (Path(__file__).with_name("winter.py")).read_text(encoding="utf-8")
