@@ -283,9 +283,25 @@ class NinetiesTest(unittest.TestCase):
         self.assertIn("self.start_countdown(rest)", source)
         self.assertIn("class LoadingVeil(FloatLayout)", source)
         self.assertIn("self.loading = LoadingVeil()", source)
-        self.assertIn("Clock.schedule_interval(tick, 0.5)", source)
+        # Долгие отсчёты тикают реже: телефон не просыпается впустую.
+        self.assertIn("0.5 if longest <= 120 else 5.0", source)
         # Сцена тоже обновляется сама, а не только по нажатиям.
         self.assertIn("Clock.schedule_interval(self.refresh_scene, 60)", source)
+
+    def test_the_profile_is_asked_for_before_anything_else(self):
+        """Без профиля игра сначала требует пол и возраст, а не показывает меню."""
+        source = (Path(__file__).with_name("main.py")).read_text(encoding="utf-8")
+        # Окно профиля умеет быть обязательным: без крестика и без тапа мимо.
+        self.assertIn("def __init__(self, title, height, locked=False, **kwargs)", source)
+        self.assertIn("if self.locked:", source)
+        self.assertIn("return          # обязательное окно закрывается только своим «Сохранить»",
+                      source)
+        # Игра спрашивает профиль при старте и перед каждым действием.
+        self.assertIn("def require_profile(self, screen=False, *_):", source)
+        self.assertIn("self.require_profile()", source)
+        self.assertIn("if self.require_profile() or self.game is None:", source)
+        # После первого сохранения экран показывается заново, уже с профилем.
+        self.assertIn("elif fresh and self.game is not None:", source)
 
     def test_the_scene_survives_an_empty_forecast(self):
         """The scene starts before the game says a word: an empty forecast must not crash."""

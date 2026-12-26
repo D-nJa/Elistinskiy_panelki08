@@ -55,13 +55,23 @@ def layer_frame(image, weather, period, name, live=False):
                          fill=(255, 222, 163, int(255 * heat_alpha * math.sin(math.pi * step) * 0.55)))
 
     if live:
-        for x, y, size in windows.pick(SPOTS, scenery.SCENES[period], scenery.windows_for(period), rng):
+        # Так же, как в игре: прямоугольник окна, два ореола и тёмная плашка,
+        # когда свет погас. Никаких кружков на домах.
+        for index, (x, y, size) in enumerate(
+                windows.pick(SPOTS, scenery.SCENES[period], scenery.windows_for(period), rng)):
             cx, cy = x * W, y * H
-            span = max(4.0, size * W)
-            draw.ellipse([cx - span, cy - span, cx + span, cy + span],
-                         fill=(255, 214, 133, int(255 * 0.26)))
-            draw.ellipse([cx - span / 2, cy - span / 2, cx + span / 2, cy + span / 2],
-                         fill=(1, 5, 13, int(255 * 0.34 * 0.5)))
+            wide = max(3.0, size * W)
+            tall = wide * 1.35
+            lit = index % 3 != 1          # треть окон на этом кадре погасла
+            if lit:
+                draw.rounded_rectangle([cx - wide * 1.05, cy - tall * 0.8,
+                                        cx + wide * 1.05, cy + tall * 0.8],
+                                       radius=3, fill=(255, 209, 133, int(255 * 0.05)))
+                draw.rounded_rectangle([cx - wide / 2, cy - tall / 2, cx + wide / 2, cy + tall / 2],
+                                       radius=2, fill=(255, 219, 148, int(255 * 0.16)))
+            else:
+                draw.rounded_rectangle([cx - wide / 2, cy - tall / 2, cx + wide / 2, cy + tall / 2],
+                                       radius=1, fill=(2, 5, 13, int(255 * 0.5)))
 
     if scenery.flakes(weather) or scenery.drops(weather):
         for _ in range(scenery.flakes(weather) // 2):

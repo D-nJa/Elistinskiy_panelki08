@@ -26,7 +26,7 @@ FOG = {"fog": 0.42, "snow": 0.09, "storm": 0.13, "rain": 0.11,
 # Марево над асфальтом: только в жару.
 HEAT = {"heat": 0.30}
 # Сколько живых окон зажигать: ночью больше всего, днём почти нет.
-WINDOWS = {"night": 16, "evening": 12, "morning": 5, "day": 4}
+WINDOWS = {"night": 12, "evening": 9, "morning": 4, "day": 3}
 
 
 def effect(sky):

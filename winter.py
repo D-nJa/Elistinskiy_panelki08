@@ -17,7 +17,7 @@ from pathlib import Path
 from kivy.animation import Animation
 from kivy.clock import Clock
 from kivy.core.image import Image as CoreImage
-from kivy.graphics import Color, Ellipse, InstructionGroup, Line, Rectangle
+from kivy.graphics import Color, Ellipse, InstructionGroup, Line, Rectangle, RoundedRectangle
 from kivy.metrics import dp
 from kivy.uix.widget import Widget
 
@@ -113,7 +113,19 @@ class WinterScene(Widget):
                                    "phase": index / 3.0, "speed": 0.14 + 0.04 * index})
         self.bind(pos=self.place, size=self.layout)
         self.set_weather({})
-        Clock.schedule_interval(self.tick, 1 / 40)
+        self.event = Clock.schedule_interval(self.tick, 1 / 40)
+
+    # --- жизнь и сон ------------------------------------------------------
+    def pause(self):
+        """Приложение ушло в фон: сцена замирает, телефон не греется."""
+        if self.event:
+            self.event.cancel()
+            self.event = None
+
+    def resume(self):
+        """Вернулись — сцена снова идёт, с того же кадра."""
+        if not self.event:
+            self.event = Clock.schedule_interval(self.tick, 1 / 40)
 
     # --- картинки ---------------------------------------------------------
     def texture(self, name):
@@ -157,7 +169,13 @@ class WinterScene(Widget):
 
     # --- живые окна -------------------------------------------------------
     def build_windows(self):
-        """Зажечь окна текущего кадра: тёплый свет и тень, которая его гасит."""
+        """Зажечь окна текущего кадра.
+
+        Окно — это прямоугольник, а не кружок: гаснет тёмной плашкой ровно по
+        размеру окна, а горит тёплым прямоугольником с двумя мягкими ореолами.
+        Кружки на домах выглядели наклейками, поэтому свет теперь повторяет
+        форму окна, а ореол вокруг — еле заметный.
+        """
         self.window_layer.clear()
         self.live = []
         if not self.effects or not self.window_spots:
@@ -165,20 +183,23 @@ class WinterScene(Widget):
         picked = windows.pick(self.window_spots, self.scene_name,
                               scenery.windows_for(self.period), self.window_rng)
         for x, y, size in picked:
+            if not windows.fits(x, y, size):
+                continue
             dim_colour = Color(0.01, 0.02, 0.05, 0.0)
-            dim = Ellipse(size=(0, 0))
-            glow_colour = Color(1.0, 0.84, 0.52, 0.0)
-            glow = Ellipse(size=(0, 0))
-            self.window_layer.add(dim_colour)
-            self.window_layer.add(dim)
-            self.window_layer.add(glow_colour)
-            self.window_layer.add(glow)
+            dim = RoundedRectangle(size=(0, 0), radius=[dp(1.2)])
+            glow_colour = Color(1.0, 0.86, 0.58, 0.0)
+            glow = RoundedRectangle(size=(0, 0), radius=[dp(1.2)])
+            halo_colour = Color(1.0, 0.82, 0.52, 0.0)
+            halo = RoundedRectangle(size=(0, 0), radius=[dp(3)])
+            for instruction in (dim_colour, dim, halo_colour, halo, glow_colour, glow):
+                self.window_layer.add(instruction)
             self.live.append({"x": x, "y": y, "size": size,
                               "dim_colour": dim_colour, "dim": dim,
+                              "halo_colour": halo_colour, "halo": halo,
                               "glow_colour": glow_colour, "glow": glow,
                               "phase": self.rng.uniform(0, 6.3),
-                              "rate": self.rng.uniform(0.09, 0.26),
-                              "cut": self.rng.uniform(0.25, 0.6),
+                              "rate": self.rng.uniform(0.07, 0.20),
+                              "cut": self.rng.uniform(0.35, 0.7),
                               "value": 1.0})
 
     # --- погода -----------------------------------------------------------
@@ -198,14 +219,23 @@ class WinterScene(Widget):
         return self.effects
 
     def set_weather(self, weather):
+        """Погода с экрана.
+
+        Слои пересобираются только когда погода правда поменялась: раньше каждый
+        тап по кнопке заново строил сотню снежинок и окон — это была лишняя работа
+        на ровном месте.
+        """
         weather = weather or {}
         period = weather.get("period") or "night"
-        self.period = period if period in scenery.SCENES else "night"
-        self.weather = scenery.effect(weather.get("sky") or "")
+        period = period if period in scenery.SCENES else "night"
+        sky = scenery.effect(weather.get("sky") or "")
+        changed = period != self.period or sky != self.weather
+        self.period, self.weather = period, sky
         self.select_scene()
-        if not self.windows_pending:
+        if changed or not self.movers:
+            self.build_precipitation()
+        if not self.windows_pending and (changed or not self.live):
             self.build_windows()
-        self.build_precipitation()
         self.place()
 
     def build_precipitation(self):
@@ -256,6 +286,12 @@ class WinterScene(Widget):
         # а маленький запас (4%) уходит на дыхание сцены.
         k = max(width / iw, height / ih) * 1.04
         self.base = (iw * k, ih * k)
+        # Экран повернули или клавиатура съела высоту: осадки разложены в пикселях,
+        # поэтому их надо разложить заново. Мелочь, но иначе снег висит полосой.
+        size = (round(width), round(height))
+        if size != getattr(self, "last_size", None):
+            self.last_size = size
+            self.build_precipitation()
         self.place()
 
     def place(self, *_):
@@ -357,15 +393,23 @@ class WinterScene(Widget):
             wave = 0.5 + 0.5 * math.sin(spot["phase"])
             target = 1.0 if wave > spot["cut"] else 0.0
             spot["value"] += (target - spot["value"]) * min(1.0, dt * 1.7)
-            size = max(dp(3.0), spot["size"] * bw)
+            value = spot["value"]
+            width_of_window = max(dp(2.5), spot["size"] * bw)
+            height_of_window = width_of_window * 1.35      # окно выше, чем шире
             centre_x = px + spot["x"] * bw
             centre_y = py + bh * (1.0 - spot["y"])
-            spot["glow"].size = (size * 2.0, size * 2.0)
-            spot["glow"].pos = (centre_x - size, centre_y - size)
-            spot["glow_colour"].a = 0.26 * spot["value"]
-            spot["dim"].size = (size, size)
-            spot["dim"].pos = (centre_x - size / 2, centre_y - size / 2)
-            spot["dim_colour"].a = 0.34 * (1.0 - spot["value"])
+            # Горит: сам прямоугольник окна плюс два еле заметных ореола вокруг.
+            spot["glow"].size = (width_of_window, height_of_window)
+            spot["glow"].pos = (centre_x - width_of_window / 2, centre_y - height_of_window / 2)
+            spot["glow_colour"].a = 0.16 * value
+            spot["halo"].size = (width_of_window * 2.1, height_of_window * 1.6)
+            spot["halo"].pos = (centre_x - width_of_window * 1.05,
+                                centre_y - height_of_window * 0.8)
+            spot["halo_colour"].a = 0.05 * value
+            # Погасло: тёмная плашка точно по окну, без кругов вокруг дома.
+            spot["dim"].size = (width_of_window, height_of_window)
+            spot["dim"].pos = (centre_x - width_of_window / 2, centre_y - height_of_window / 2)
+            spot["dim_colour"].a = 0.5 * (1.0 - value)
 
         # Осадки.
         for mover in self.movers:
