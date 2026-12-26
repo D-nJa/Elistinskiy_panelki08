@@ -201,6 +201,55 @@ class NinetiesTest(unittest.TestCase):
         looks = {(car["kind"], tuple(car["body"])) for car in carspecs.CARS.values()}
         self.assertEqual(len(looks), 50)
 
+    def test_weather_turns_into_the_right_scene(self):
+        """Погода движка превращается в снег, дождь, облака, туман и марево."""
+        import scene
+
+        self.assertEqual(scene.effect("🌧 Дождь · +12°C"), "rain")
+        self.assertEqual(scene.effect("🌨 Снег · −5°C"), "snow")
+        self.assertEqual(scene.effect("🌪 Метель · −12°C"), "snow")
+        self.assertEqual(scene.effect("⛈ Гроза · +18°C"), "storm")
+        self.assertEqual(scene.effect("☁ Облачно · +9°C"), "clouds")
+        self.assertEqual(scene.effect("🌫 Туман · +3°C"), "fog")
+        self.assertEqual(scene.effect("☀️ Жара · +32°C"), "heat")
+        self.assertEqual(scene.effect("🌬 Ветер · +10°C"), "wind")
+        self.assertEqual(scene.effect(""), "clear")
+        # Облачно — это облака, а не снегопад: раньше в облачную погоду шёл снег.
+        self.assertEqual(scene.flakes("clouds"), 0)
+        self.assertEqual(scene.drops("clouds"), 0)
+        self.assertGreater(scene.clouds("clouds"), 0.3)
+        self.assertGreater(scene.flakes("snow"), 0)
+        self.assertGreater(scene.drops("rain"), 0)
+        # Туман закрывает кадр сильнее, чем ясная погода, а марево бывает только в жару.
+        self.assertGreater(scene.fog("fog"), scene.fog("clear"))
+        self.assertGreater(scene.heat("heat"), 0)
+        self.assertEqual(scene.heat("clear"), 0)
+        for weather in ("snow", "storm", "rain", "fog", "clouds", "wind", "clear", "heat"):
+            for value in (scene.flakes(weather), scene.drops(weather), scene.wind(weather)):
+                self.assertGreaterEqual(value, 0, weather)
+        for period in ("morning", "day", "evening", "night"):
+            self.assertIn(period, scene.SCENES)
+            self.assertGreater(scene.windows_for(period), 0, period)
+        # Ночью город светится сильнее, чем днём.
+        self.assertGreater(scene.windows_for("night"), scene.windows_for("day"))
+
+    def test_living_windows_are_marked_on_the_scenes(self):
+        """Окна для живой сцены найдены на всех кадрах и лежат внутри кадра."""
+        import windows
+
+        spots = windows.load()
+        self.assertEqual(sorted(spots), ["scene_day.jpg", "scene_evening.jpg", "scene_night.jpg"])
+        for name, values in spots.items():
+            self.assertGreater(len(values), 20, name)
+            for x, y, size in values:
+                self.assertTrue(0.0 <= x <= 1.0 and 0.0 <= y <= 1.0, name)
+                self.assertTrue(0.004 <= size <= 0.05, name)
+        picked = windows.pick(spots, "scene_night.jpg", 8)
+        self.assertEqual(len(picked), 8)
+        self.assertTrue(set(picked) <= set(spots["scene_night.jpg"]))
+        self.assertEqual(windows.pick(spots, "нет-такого-кадра.jpg", 8), [])
+        self.assertEqual(windows.pick({}, "scene_night.jpg", 8), [])
+
     def test_the_seconds_tick_by_themselves(self):
         """«⏳ Осталось 4 сек.» уменьшается само, а на нуле не уходит в минус."""
         import ticker
@@ -235,14 +284,19 @@ class NinetiesTest(unittest.TestCase):
         self.assertIn("class LoadingVeil(FloatLayout)", source)
         self.assertIn("self.loading = LoadingVeil()", source)
         self.assertIn("Clock.schedule_interval(tick, 0.5)", source)
+        # Сцена тоже обновляется сама, а не только по нажатиям.
+        self.assertIn("Clock.schedule_interval(self.refresh_scene, 60)", source)
 
     def test_the_scene_survives_an_empty_forecast(self):
         """The scene starts before the game says a word: an empty forecast must not crash."""
-        source = (Path(__file__).with_name("winter.py")).read_text(encoding="utf-8")
+        here = Path(__file__).with_name("winter.py")
+        source = here.read_text(encoding="utf-8")
         self.assertIn("weather = weather or {}", source)   # the scene starts with no forecast at all
         self.assertNotIn(".split()[-1]", source)          # the line that crashed the app once
+        # Кадры сцены теперь выбираются в scene.py: без Kivy это видно тестам.
+        frames = source + here.with_name("scene.py").read_text(encoding="utf-8")
         for name in ("scene_day.jpg", "scene_evening.jpg", "scene_night.jpg"):
-            self.assertIn(name, source)
+            self.assertIn(name, frames)
         # And the same line, copied as it is, works for every shape of the answer.
         namespace = {}
         exec("def name(weather):\n"
