@@ -131,3 +131,47 @@ text((sx0 + d(28), iy + d(24)), "→", font(20), DEEP, "mm")
 canvas = Image.alpha_composite(canvas.convert("RGBA"), ui).convert("RGB")
 canvas.save("docs/ui-preview.png")
 print("saved docs/ui-preview.png")
+
+
+# --- Обязательное окно профиля (v1.8) --------------------------------------------
+# Первый запуск: игра не начинается, пока не выбраны пол и возраст. Окно нельзя
+# закрыть мимо кнопки «Сохранить», крестика в нём нет.
+screen = Image.alpha_composite(canvas.convert("RGBA"),
+                              Image.new("RGBA", (W, H), (5, 8, 18, int(255 * 0.94))))
+du = ImageDraw.Draw(screen)
+cw, ch = int(W * 0.94), d(320)
+cx0, cy0 = (W - cw) // 2, (H - ch) // 2
+panel([cx0, cy0, cx0 + cw, cy0 + ch], PANEL, radius=16, shadow=2)
+pad_x, pad_y = d(16), d(14)
+inner = [cx0 + pad_x, cy0 + pad_y, cx0 + cw - pad_x, cy0 + ch - pad_y]
+text((inner[0], inner[1] + d(4)), "КТО ВЫ?", font(16), GOLD)
+y = inner[1] + d(30) + d(9)
+for line in ("Профиль нужен, чтобы игра знала, кто вы.",
+             "Пол выбирает фото героя, возраст — подпись.",
+             "Поменять их можно потом в настройках."):
+    text((inner[0], y), line, font(11.5), SOFT)
+    y += d(16)
+y += d(8)
+gap = d(9)
+half = (inner[2] - inner[0] - gap) // 2
+for i, (word, chosen) in enumerate((("♂ МУЖЧИНА", True), ("♀ ЖЕНЩИНА", False))):
+    bx0 = inner[0] + i * (half + gap)
+    panel([bx0, y, bx0 + half, y + d(62)], GOLD if chosen else TILE, radius=14,
+          shadow=2, frame=GOLD if chosen else LINE)
+    text((bx0 + half // 2, y + d(31)), word, font(12), DEEP if chosen else INK, "mm")
+y += d(62) + d(8)
+# Строка возраста: подпись | «−» | «25 лет» | «+» — как в age_row игры.
+side, cap = d(62), d(96)
+text((inner[0], y + d(28)), "Возраст", font(12), INK, "lm")
+minus_x = inner[0] + cap + gap
+plus_x = inner[2] - side
+for bx0, word in ((minus_x, "−"), (plus_x, "+")):
+    panel([bx0, y, bx0 + side, y + d(56)], TILE, radius=14, shadow=2)
+    text((bx0 + side // 2, y + d(28)), word, font(20), INK, "mm")
+text(((minus_x + side + plus_x) // 2, y + d(28)), "25 лет", font(15), INK, "mm")
+y += d(56) + d(8)
+panel([inner[0], y, inner[2], y + d(48)], GOLD, radius=14, shadow=2, frame=GOLD)
+text(((inner[0] + inner[2]) // 2, y + d(24)), "СОХРАНИТЬ", font(12), DEEP, "mm")
+
+screen.convert("RGB").save("docs/profile-preview.png")
+print("saved docs/profile-preview.png")

@@ -48,10 +48,20 @@ def load(path=None):
     return spots
 
 
+# Где окно может быть, а где нет: у самого края кадра свет обрезался бы
+# наполовину, а внизу кадра — это уже фонари и сугробы, а не окна панелек.
+EDGE, GROUND, SMALLEST = 0.05, 0.68, 0.007
+
+
+def fits(x, y, size):
+    """Годится ли пятно в живые окна: не у края, не на земле, не пылинка."""
+    return EDGE < x < 1.0 - EDGE and y < GROUND and size >= SMALLEST
+
+
 def pick(spots, scene, count, rng=None):
     """Какие окна сейчас мигают: не больше count штук, вперемешку по всему кадру."""
     rng = rng or random.Random(7)
-    values = list((spots or {}).get(scene) or [])
+    values = [spot for spot in ((spots or {}).get(scene) or []) if fits(*spot)]
     if not values:
         return []
     rng.shuffle(values)

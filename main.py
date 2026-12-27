@@ -647,8 +647,12 @@ class Sheet(FloatLayout):
 
     dim_alpha = 0.82
 
-    def __init__(self, title, height, **kwargs):
+    def __init__(self, title, height, locked=False, **kwargs):
         super().__init__(size_hint=(1, 1), **kwargs)
+        # locked — окно, которое нельзя закрыть: пока профиля нет, игра не начинается.
+        self.locked = locked
+        if locked:
+            self.dim_alpha = 0.94
         with self.canvas.before:
             self.dim_colour = Color(0.02, 0.03, 0.07, self.dim_alpha)
             self.dim = Rectangle(pos=self.pos, size=self.size)
@@ -666,6 +670,10 @@ class Sheet(FloatLayout):
         self.close = PanelButton(text=markup("✖"), size_hint=(None, 1), width=dp(36), font_size=sp(14))
         self.close.bind(on_release=lambda *_: self.dismiss())
         head.add_widget(self.title)
+        if locked:
+            # Крестик не нужен: окно закроется только кнопкой «Сохранить».
+            self.close.opacity = 0
+            self.close.disabled = True
         head.add_widget(self.close)
         self.body = BoxLayout(orientation="vertical", spacing=dp(8))
         self.card.add_widget(head)
@@ -701,11 +709,14 @@ class Sheet(FloatLayout):
         if not self.collide_point(*touch.pos):
             return False
         if not any(child.collide_point(*touch.pos) for child in self.children):
-            self.dismiss()
+            if not self.locked:
+                self.dismiss()
             return True
         return super().on_touch_down(touch)
 
     def dismiss(self):
+        if self.locked:
+            return          # обязательное окно закрывается только своим «Сохранить»
         if self.parent:
             self.parent.remove_widget(self)
 
@@ -808,13 +819,18 @@ class SettingsOverlay(Sheet):
 class ProfileOverlay(Sheet):
     """Создание профиля: пол и возраст. Фото героя в карточке зависит от пола."""
 
-    def __init__(self, settings, on_save, **kwargs):
-        super().__init__("КТО ВЫ?", dp(300), **kwargs)
+    def __init__(self, settings, on_save, locked=False, **kwargs):
+        super().__init__("КТО ВЫ?", dp(320) if locked else dp(300), locked=locked, **kwargs)
         self.settings = settings
         self.on_save = on_save
         self.gender = settings.gender or profile_store.MALE
         self.age = settings.age
         self.picks = {}
+        if locked:
+            self.body.add_widget(self.caption(
+                "Профиль нужен, чтобы игра знала, кто вы.\n"
+                "Пол выбирает фото героя, возраст — подпись.\n"
+                "Поменять их можно потом в настройках.", "ink_soft", 11.5))
         row = BoxLayout(size_hint_y=None, height=dp(62), spacing=dp(9))
         for key, text in ((profile_store.MALE, "♂ МУЖЧИНА"), (profile_store.FEMALE, "♀ ЖЕНЩИНА")):
             button = PanelButton(text=tile(text), font_size=sp(12))
@@ -855,6 +871,7 @@ class ProfileOverlay(Sheet):
         self.years.text = markup(f"{self.age} {profile_store.years(self.age)}")
 
     def commit(self):
+        self.locked = False        # своё же окно закрываем, даже если оно обязательное
         self.dismiss()
         self.on_save(self.gender, self.age)
 
@@ -937,6 +954,10 @@ class LoadingVeil(FloatLayout):
         self.step = 0.0
         self.event = Clock.schedule_interval(self.tick, 1 / 40)
 
+    def on_touch_down(self, touch):
+        # Пока идёт загрузка, нажатия никуда не уходят: под заставкой уже стоит меню.
+        return True
+
     def layout_widgets(self, *_):
         self.veil.pos, self.veil.size = self.pos, self.size
         self.halo.pos = (self.center_x - self.width * 0.7, self.center_y - dp(120))
@@ -977,12 +998,17 @@ class PanelkiApp(App):
         Window.clearcolor = get_color_from_hex(COLOURS["deep"])
         # The command field is at the very bottom: lift it above the on-screen keyboard.
         Window.softinput_mode = "below_target"
-        self.game = OfflineGame(self.user_data_dir)
+        # База игры поднимается после первого кадра: иначе телефон открывал её
+        # раньше, чем успевал нарисовать экран загрузки, и заставки не было видно.
+        self.game = None
         # Пол, возраст, графика и погода: маленький файл рядом с сохранением игры.
         self.settings = profile_store.Settings(self.user_data_dir)
         self.last_picture = (None, "")
         self.ticker = None            # живой отсчёт «Осталось N сек.»
         self.loading = None           # экран загрузки поверх всего
+        self.items = []               # кнопки текущего экрана
+        self.last_result = {}
+        self.last_clock = {}          # время и район с последнего экрана
         # Behind every screen: the winter steppe of Elista, alive — snow, light, windows.
         self.scene = WinterScene(size_hint=(1, 1))
         self.stage = FloatLayout()
@@ -1050,18 +1076,56 @@ class PanelkiApp(App):
 
         self.loading = LoadingVeil()
         self.stage.add_widget(self.loading)
-        self.render(self.game.start())
-        # Загрузка держится хотя бы секунду: иначе полоска мигала и не читалась.
-        Clock.schedule_once(lambda dt: self.loading and self.loading.close(), 1.0)
-        self.stats.show_profile(self.settings)
-        # Профиль создаётся один раз: напоминаем, где это сделать.
-        if not self.settings.ready:
-            Clock.schedule_once(lambda dt: self.toast("Создайте профиль: выберите пол и возраст в настройках ⚙"), 2)
+        # Первый кадр — уже с заставкой; игру открываем следующим тактом.
+        Clock.schedule_once(self.open_game, 0)
+        return self.stage
+
+    def open_game(self, _dt=0):
+        """Поднять игру, нарисовать первый экран и убрать заставку.
+
+        Так порядок честный: сначала кадр с полоской загрузки, потом база,
+        первый экран и профиль — и только затем заставка гаснет.
+        """
+        try:
+            self.start_game()
+        except Exception:
+            # Что бы ни случилось, заставка не должна остаться навсегда:
+            # иначе игра выглядит зависшей на полоске.
+            Logger.exception("Panelki: игра не поднялась")
         # Обновления проверяются в фоне: играть это не мешает, сети нет — молчим.
         Clock.schedule_once(self.check_updates, 3)
         # Сцена сама следит за временем: вечер и ночь приходят без нажатий.
         Clock.schedule_interval(self.refresh_scene, 60)
-        return self.stage
+        self.finish_loading()
+
+    def start_game(self):
+        """Сохранение, первый экран и обязательный профиль."""
+        try:
+            self.game = OfflineGame(self.user_data_dir)
+        except Exception:
+            # Сохранение может не открыться — играть всё равно надо.
+            Logger.exception("Panelki: сохранение не открылось")
+            self.game = None
+        if self.game is not None:
+            self.render(self.game.start())
+        else:
+            self.answer.text = decorate(format_answer(
+                "⚠️ Сохранение не открылось.\n\nЗакройте игру и откройте заново: "
+                "если так же — освободите место на телефоне."))
+        self.stats.show_profile(self.settings)
+
+    def finish_loading(self, *_):
+        """Заставка живёт хотя бы секунду после готовности экрана."""
+        if not self.loading:
+            return
+        left = 1.2 - (time.monotonic() - self.loading.started)
+        if left > 0.02:
+            Clock.schedule_once(self.finish_loading, left)
+            return
+        self.loading.close()
+        self.loading = None
+        # Профиль спрашиваем, когда заставка уже ушла: иначе окно мигало поверх неё.
+        self.require_profile()
 
     def fit_system_bars(self, *_):
         """Keep clear of the status and navigation bars, which Android 15+ draws over the app."""
@@ -1091,8 +1155,9 @@ class PanelkiApp(App):
         text = result.get("text", "")
         weather = result.get("weather") or {}
         values, rest = chips(text)
+        self.last_clock = moment(text)
         self.top.show(values, weather, moment(text))
-        self.hero.show(weather, moment(text))
+        self.hero.show(weather, self.last_clock)
         self.stats.show(values)
         self.scene.set_weather(weather)
         title = next((line for line in rest.split("\n") if line.strip()), "")
@@ -1147,16 +1212,27 @@ class PanelkiApp(App):
                     self.ticker.cancel()
                     self.ticker = None
 
-        self.ticker = Clock.schedule_interval(tick, 0.5)
+        # Долгое ожидание («до выплаты 3600 сек.») не надо пересчитывать дважды в
+        # секунду: на экране всё равно меняется только число секунд.
+        longest = max(value for *_, value in spots)
+        self.ticker = Clock.schedule_interval(tick, 0.5 if longest <= 120 else 5.0)
 
     def refresh_scene(self, _dt=0):
         """Раз в минуту спрашиваем у движка погоду и время: сцена меняется сама."""
+        if self.game is None:
+            return
         try:
             weather = self.game.weather()
         except Exception:
             Logger.warning("Scene: погоду узнать не вышло")
             return
         self.scene.set_weather(weather)
+        # Строка под названием города тоже живая: время и небо идут сами.
+        # Район берём с последнего экрана, иначе подпись «1-й микрорайон» пропадёт.
+        try:
+            self.hero.show(weather, self.last_clock)
+        except Exception:
+            Logger.debug("Scene: верхнюю строку обновить не вышло")
 
     def check_updates(self, *_):
         """Спросить сервер о новой версии в отдельном потоке."""
@@ -1196,6 +1272,10 @@ class PanelkiApp(App):
         window = getattr(self, "update_window", None)
         if (window and window.parent) or not found:
             return
+        if not self.settings.ready:
+            # Профиль ещё не создан: обязательное окно важнее, спросим про обновление позже.
+            Clock.schedule_once(lambda dt: self.show_update(found), 20)
+            return
         self.update_window = UpdateOverlay(found, on_download=self.download_update,
                                            on_later=self.close_update)
         self.stage.add_widget(self.update_window)
@@ -1234,10 +1314,11 @@ class PanelkiApp(App):
                 self.render(self.last_result)
             self.toast("Кнопки со значками" if value else "Кнопки без значков")
 
-    def open_profile(self, screen=False, *_):
+    def open_profile(self, screen=False, locked=False, *_):
         """Создание профиля: пол и возраст. Открывается из настроек и при первом «Профиле».
 
         screen=True — окно открыто кнопкой «Профиль», после сохранения показываем профиль.
+        locked=True — профиля ещё нет, окно нельзя закрыть мимо кнопки.
         """
         if getattr(self, "profile_window", None) and self.profile_window.parent:
             return
@@ -1246,16 +1327,30 @@ class PanelkiApp(App):
         if window:
             window.dismiss()
             self.settings_window = None
-        self.profile_window = ProfileOverlay(self.settings, on_save=self.save_profile)
+        self.profile_window = ProfileOverlay(self.settings, on_save=self.save_profile, locked=locked)
         self.stage.add_widget(self.profile_window)
 
+    def require_profile(self, screen=False, *_):
+        """Без профиля игра не начинается: сначала пол и возраст."""
+        if self.settings.ready:
+            return False
+        window = getattr(self, "profile_window", None)
+        if window and window.parent:
+            return True
+        self.open_profile(screen=screen, locked=True)
+        return True
+
     def save_profile(self, gender, age):
+        fresh = not self.settings.ready
         self.settings.choose(gender, age)
         self.profile_window = None
         self.apply_profile()
         self.toast(f"Профиль: {self.settings.who()}")
         if getattr(self, "profile_screen", False):
             self.play("профиль")
+        elif fresh and self.game is not None:
+            # Первый запуск: за обязательным окном уже ждёт обычный экран игры.
+            self.render(self.game.start())
 
     def apply_profile(self):
         """Фото игрока живёт в аватарке сверху: экран профиля — только текст."""
@@ -1323,6 +1418,9 @@ class PanelkiApp(App):
             return False
 
     def play(self, text, payload=None):
+        # Пока профиля нет — никаких действий: сначала пол и возраст.
+        if self.require_profile() or self.game is None:
+            return
         try:
             result = self.game.send(text, payload)
         except Exception:
@@ -1335,26 +1433,34 @@ class PanelkiApp(App):
     def send_button(self, item):
         label = item["label"].lower()
         # Профиль создаётся при первом открытии: пол и возраст выбирает игрок.
-        if not self.settings.ready and "профиль" in label:
-            self.open_profile(screen=True)
+        if not self.settings.ready:
+            # Профиль обязателен: окно не закрывается мимо кнопки «Сохранить».
+            self.require_profile(screen="профиль" in label)
             return
         self.entry.text = ""
         self.play(label, item.get("payload"))
 
     def send_typed(self):
         text = self.entry.text.strip()
-        if text:
-            self.entry.text = ""
-            self.play(text)
+        if not text:
+            return
+        self.entry.text = ""
+        if self.require_profile():
+            self.toast("Сначала создайте профиль: пол и возраст")
+            return
+        self.play(text)
 
     def on_pause(self):
-        if hasattr(self, "game"):
+        if hasattr(self, "game") and self.game is not None:
             self.game.db.commit()
+        # В фоне сцена не рисуется: снег и окна ждут возвращения.
+        self.scene.pause()
         return True
 
     def on_resume(self):
         """Android can lose the first picture after the return from the background, and Kivy draws
         the next one only when something changes: the screen would stay black (kivy/kivy#3671)."""
+        self.scene.resume()
         # Картинка экрана заново берётся из файла: Android теряет её текстуру в фоне.
         if getattr(self, "last_picture", None):
             self.show_picture(*self.last_picture)
@@ -1368,7 +1474,7 @@ class PanelkiApp(App):
         return self.redraws > 0
 
     def on_stop(self):
-        if hasattr(self, "game"):
+        if getattr(self, "game", None) is not None:
             self.game.close()
 
 

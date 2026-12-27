@@ -181,6 +181,19 @@ def wait_buttons(test, seconds=30):
     return wait_for(lambda: test(len(boxes(screen(), BUTTON))), seconds)
 
 
+def save_profile_button():
+    """Кнопка «СОХРАНИТЬ» в обязательном окне профиля.
+
+    Это самая широкая золотая плашка на экране: карточка окна занимает почти всю
+    ширину, а кнопка — всю карточку. Узкие золотые штуки (деньги, стрелка, «ВКЛ»)
+    под это условие не проходят.
+    """
+    image = screen()
+    wide = [box for box in boxes(image, SEND)
+            if box[2] - box[0] > image.width * 0.3 and box[3] - box[1] > 24]
+    return wide[-1] if wide else None
+
+
 def shot(name):
     time.sleep(1)
     image = screen()
@@ -220,7 +233,11 @@ def main():
     launch()
     time.sleep(6)
     annotate("notice", f"start log ({abi})", tail(30) or "logcat пуст")
-    check(wait_buttons(lambda n: n >= 12, 240), "the game starts and shows the main menu")
+    # Первый запуск: без профиля игра не начинается — сначала пол и возраст.
+    check(wait_for(lambda: bool(save_profile_button()), 180), "the game asks to create a profile")
+    shot("0-profile")
+    tap(save_profile_button())
+    check(wait_buttons(lambda n: n >= 12, 180), "the game starts and shows the main menu")
     menu = boxes(shot("1-menu"), BUTTON)
     before = player()
 
@@ -268,7 +285,8 @@ def main():
 
     adb("shell", "am", "force-stop", PACKAGE)
     launch()
-    check(wait_buttons(lambda n: n == len(menu), 120), "the game starts again")
+    # Профиль уже создан: второе окно профиля не появляется.
+    check(wait_buttons(lambda n: n == len(menu), 180), "the game starts again")
     shot("5-restarted")
     check(player() == after, "progress is kept after a restart")
 
