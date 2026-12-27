@@ -5,6 +5,7 @@ The ABI chooses the part of the APK to be tested: arm64-v8a, armeabi-v7a or x86_
 Buttons are found on the screenshot by their colours from main.py.
 """
 import ast
+import base64
 import io
 import re
 import sqlite3
@@ -194,6 +195,24 @@ def save_profile_button():
     return wide[-1] if wide else None
 
 
+def dark_share(image):
+    """Сколько на кадре тёмного и насколько он в среднем яркий."""
+    small = image.convert("L").resize((40, 88))
+    data = list(small.getdata())
+    return sum(1 for value in data if value < 50) / len(data), sum(data) / len(data)
+
+
+def show_image(name, image):
+    """Снимок на страницу запуска: base64 WEBP кусками, как это делает icon_check.py."""
+    picture = image.convert("RGB")
+    picture = picture.resize((300, round(picture.height * 300 / picture.width)), Image.LANCZOS)
+    buffer = io.BytesIO()
+    picture.save(buffer, "WEBP", quality=40, method=6)
+    data = base64.b64encode(buffer.getvalue()).decode()
+    for part in range(0, len(data), 4000):
+        annotate("notice", f"{name}.{part // 4000}", data[part:part + 4000])
+
+
 def shot(name):
     time.sleep(1)
     image = screen()
@@ -231,7 +250,16 @@ def main():
     check(f"primaryCpuAbi={abi}" in adb("shell", "dumpsys", "package", PACKAGE), f"its {abi} part is used")
     adb("logcat", "-c")
     launch()
-    time.sleep(6)
+    # Первые секунды: что видно до первого кадра игры. Это должна быть тёмная
+    # заставка с названием, а не светлая картина, которая читается как иконка.
+    time.sleep(2)
+    start = shot("0-start")
+    share, brightness = dark_share(start)
+    annotate("notice", f"стартовый экран ({abi})",
+             f"тёмных пикселей {share:.2f}, средняя яркость {brightness:.0f} из 255")
+    show_image(f"start-{abi}", start)
+    check(share > 0.5, "the start screen is the dark loading screen, not the icon picture")
+    time.sleep(4)
     annotate("notice", f"start log ({abi})", tail(30) or "logcat пуст")
     # Первый запуск: без профиля игра не начинается — сначала пол и возраст.
     check(wait_for(lambda: bool(save_profile_button()), 180), "the game asks to create a profile")

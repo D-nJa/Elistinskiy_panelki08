@@ -1,3 +1,5 @@
+import math
+import random
 import re
 import time
 from pathlib import Path
@@ -934,6 +936,18 @@ class LoadingVeil(FloatLayout):
             self.veil = Rectangle()
             self.halo_colour = Color(* colour("amber", 0.16))
             self.halo = Ellipse()
+            # Снег: пока город просыпается, экран живой — хлопья падают и качаются.
+            self.rng = random.Random(4)
+            self.snow = []
+            for _ in range(30):
+                flake_colour = Color(1, 1, 1, self.rng.uniform(0.18, 0.52))
+                flake = Ellipse(size=(0, 0))
+                self.snow.append({"colour": flake_colour, "instr": flake,
+                                  "x": self.rng.uniform(0, 1), "y": self.rng.uniform(0, 1),
+                                  "size": dp(self.rng.uniform(1.4, 3.4)),
+                                  "speed": dp(self.rng.uniform(16, 44)),
+                                  "sway": dp(self.rng.uniform(5, 14)),
+                                  "phase": self.rng.uniform(0, 6.3)})
         self.title = Label(text=markup("ЭЛИСТИНСКИЕ\nПАНЕЛЬКИ"), markup=True, bold=True,
                            font_size=sp(30), color=colour("gold"), halign="center",
                            valign="middle", size_hint=(None, None), height=dp(84))
@@ -970,10 +984,31 @@ class LoadingVeil(FloatLayout):
         self.bar.pos = (centre - dp(90), self.center_y - dp(50))
         self.note.pos = (self.pos[0] + dp(20), self.center_y - dp(78))
         self.note.size = (self.width - dp(40), dp(20))
+        for flake in self.snow:
+            flake["x"] = min(max(flake["x"], 0.0), 1.0)
+
+    def say(self, text):
+        """Подпись под полоской: что игра делает прямо сейчас."""
+        if text:
+            self.note.text = markup(text)
 
     def tick(self, dt):
         self.step = min(0.92, self.step + dt * 0.62)
         self.bar.go(self.step)
+        # Полоска светится неровно: видно, что игра живая, а не залипла.
+        self.halo_colour.a = 0.12 + 0.05 * math.sin(self.step * 7.0 + time.monotonic() / 1.7)
+        height = self.height or 1
+        for flake in self.snow:
+            flake["y"] -= flake["speed"] * dt / height
+            flake["phase"] += dt
+            if flake["y"] < -0.02:
+                flake["y"] = 1.02
+                flake["x"] = 0.5 + 0.5 * math.sin(flake["phase"] * 3.1)
+            size = flake["size"]
+            flake["instr"].size = (size, size)
+            flake["instr"].pos = (self.x + flake["x"] * self.width
+                                  + math.sin(flake["phase"] * 0.9) * flake["sway"],
+                                  self.y + flake["y"] * height)
 
     def close(self):
         """Полоска добегает до конца, экран гаснет и убирается из дерева."""
@@ -1076,8 +1111,10 @@ class PanelkiApp(App):
 
         self.loading = LoadingVeil()
         self.stage.add_widget(self.loading)
-        # Первый кадр — уже с заставкой; игру открываем следующим тактом.
-        Clock.schedule_once(self.open_game, 0)
+        # Первый кадр — уже с заставкой. Игру открываем чуть позже: иначе база
+        # поднимается раньше, чем успевает нарисоваться хотя бы один кадр, и вместо
+        # живой заставки видно статичную картинку запуска.
+        Clock.schedule_once(self.open_game, 0.25)
         return self.stage
 
     def open_game(self, _dt=0):
@@ -1086,6 +1123,7 @@ class PanelkiApp(App):
         Так порядок честный: сначала кадр с полоской загрузки, потом база,
         первый экран и профиль — и только затем заставка гаснет.
         """
+        self.say_loading("читаем сохранение…")
         try:
             self.start_game()
         except Exception:
@@ -1107,12 +1145,18 @@ class PanelkiApp(App):
             Logger.exception("Panelki: сохранение не открылось")
             self.game = None
         if self.game is not None:
+            self.say_loading("ставим город…")
             self.render(self.game.start())
         else:
             self.answer.text = decorate(format_answer(
                 "⚠️ Сохранение не открылось.\n\nЗакройте игру и откройте заново: "
                 "если так же — освободите место на телефоне."))
         self.stats.show_profile(self.settings)
+
+    def say_loading(self, text):
+        """Что игра делает прямо сейчас: подпись под полоской заставки."""
+        if self.loading:
+            self.loading.say(text)
 
     def finish_loading(self, *_):
         """Заставка живёт хотя бы секунду после готовности экрана."""
@@ -1122,6 +1166,7 @@ class PanelkiApp(App):
         if left > 0.02:
             Clock.schedule_once(self.finish_loading, left)
             return
+        self.say_loading("готово")
         self.loading.close()
         self.loading = None
         # Профиль спрашиваем, когда заставка уже ушла: иначе окно мигало поверх неё.

@@ -7,7 +7,7 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,txt,md,json,ttf
 # The APK gets these pictures through the settings below, the game does not need them.
 source.exclude_dirs = icons,docs
-version = 1.9
+version = 1.10
 requirements = python3,kivy,requests
 orientation = portrait
 fullscreen = 0
@@ -16,9 +16,11 @@ fullscreen = 0
 icon.filename = icons/icon.png
 icon.adaptive_foreground.filename = icons/foreground.png
 icon.adaptive_background.filename = icons/background.png
-# Shown while the game starts. The colour continues the edges of the picture.
+# Shown while the game starts: the dark loading screen with the title and an empty
+# bar, so the picture Android shows before Python is up looks like the animated
+# loading screen that continues it. The colour continues the edges of the picture.
 presplash.filename = icons/presplash.jpg
-android.presplash_color = #101920
+android.presplash_color = #0B1220
 android.api = 35
 # Обновления: приложению нужна сеть, чтобы узнать о новой версии.
 android.permissions = INTERNET

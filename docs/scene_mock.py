@@ -25,20 +25,51 @@ W, H = 405, 900
 SPOTS = windows.load()
 
 
+def blob_mask(size=96):
+    """Мягкое пятно с прозрачными краями — то же, что рисует winter.soft_blob()."""
+    mask = Image.new("L", (size, size), 0)
+    paint = ImageDraw.Draw(mask)
+    steps = 40
+    for step in range(steps):
+        share = 1.0 - step / steps
+        reach = (size / 2) * share
+        paint.ellipse([size / 2 - reach, size / 2 - reach, size / 2 + reach, size / 2 + reach],
+                      fill=int(255 * share ** 2))
+    return mask.filter(ImageFilter.GaussianBlur(size / 64))
+
+
+BLOB = blob_mask()
+
+
 def layer_frame(image, weather, period, name, live=False):
-    """Один кадр: тёмные облака, белый туман, марево и живые окна."""
+    """Один кадр: облака из мягких пятен, белый туман, марево и живые окна."""
     frame = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(frame)
     rng = random.Random(4)
 
+    # Так же, как в winter.py: три облака по пять мягких пятен. Один овал на всё
+    # небо читался серой кляксой — теперь край тает, а силуэт рваный.
     cloud_alpha = scenery.clouds(weather)
-    for index in range(4):
-        span, band = W * (0.9 + 0.25 * index), H * 0.22
-        x = -span + (index / 4.0 + 0.15) * (W + span)
-        # В Kivy облака живут в верхней части кадра (y от низа), здесь считаем сверху.
-        y = H * (1.0 - (0.62 + 0.11 * index)) - band / 2
-        draw.ellipse([x, y, x + span, y + band],
-                     fill=(5, 9, 16, int(255 * cloud_alpha * (0.30 + 0.12 * index))))
+    if cloud_alpha:
+        tint = tuple(int(round(255 * value)) for value in scenery.cloud_tint(period))
+        clouds = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        # Как в игре: у каждого облака своё зеркало и своя плотность.
+        mirrors, densities = (1.0, -1.0, 1.0), (1.0, 0.86, 0.93)
+        for index, (row, wide, tall) in enumerate(scenery.CLOUD_ROWS):
+            span, band = W * wide, H * tall
+            left = -span + ((index / 3.0) + 0.15) * (W + span * 2)
+            middle = H * (1.0 - row)          # в Kivy y считается от низа, тут — сверху
+            mirror, dense = mirrors[index], densities[index]
+            for dx, dy, part_w, part_h, share in scenery.CLOUD_SHAPE:
+                piece = BLOB.resize((max(1, int(span * part_w)), max(1, int(band * part_h))))
+                alpha = int(255 * cloud_alpha * share * dense)
+                piece = piece.point(lambda value, a=alpha: value * a // 255)
+                layer = Image.new("RGBA", piece.size, tint + (255,))
+                layer.putalpha(piece)
+                clouds.paste(layer, (int(left + span * (0.5 + dx * mirror) - piece.width / 2),
+                                     int(middle + band * dy - piece.height / 2)), layer)
+        frame = clouds
+        draw = ImageDraw.Draw(frame)
 
     fog_alpha = scenery.fog(weather)
     if fog_alpha:
