@@ -18,6 +18,8 @@ from kivy.animation import Animation
 from kivy.clock import Clock
 from kivy.core.image import Image as CoreImage
 from kivy.graphics import Color, Ellipse, InstructionGroup, Line, Rectangle, RoundedRectangle
+from kivy.graphics.texture import Texture
+from kivy.logger import Logger
 from kivy.metrics import dp
 from kivy.uix.widget import Widget
 
@@ -27,6 +29,30 @@ import windows
 FOLDER = Path(__file__).with_name("pictures")
 FALLBACK = FOLDER / "elista_winter.jpg"
 WARM = (1.0, 0.78, 0.42)     # свет фонарей и окон
+
+def soft_blob(size=64):
+    """Мягкое пятно с прозрачными краями — из таких и собирается облачность.
+
+    Раньше каждое облако было одним огромным эллипсом: на экране это читалось
+    как серая клякса с чёткой дугой. Пятно с плавной альфой даёт мягкий край,
+    а несколько пятен вместе — облако. Текстура 64×64, рисуется один раз.
+    """
+    try:
+        texture = Texture.create(size=(size, size), colorfmt="rgba")
+    except Exception:
+        Logger.warning("Scene: мягкую текстуру для облаков сделать не вышло")
+        return None
+    pixels = bytearray()
+    middle = (size - 1) / 2.0
+    for y in range(size):
+        for x in range(size):
+            reach = math.hypot((x - middle) / middle, (y - middle) / middle)
+            if reach >= 1.0:
+                pixels += b"\x00\x00\x00\x00"
+            else:
+                pixels += bytes((255, 255, 255, int(255 * (1.0 - reach) ** 2)))
+    texture.blit_buffer(bytes(pixels), colorfmt="rgba", bufferfmt="ubyte")
+    return texture
 
 
 class WinterScene(Widget):
@@ -87,17 +113,27 @@ class WinterScene(Widget):
             # Вспышка молнии: один прямоугольник на весь кадр, виден только в грозу.
             self.flash_colour = Color(0.92, 0.96, 1.0, 0.0)
             self.flash = Rectangle(size=(0, 0))
-            # Облака: четыре мягких тёмных пятна, ползут по небу и тают в ясный день.
-            for index in range(4):
-                colour = Color(0.05, 0.09, 0.16, 0.0)
-                cloud = Ellipse(size=(0, 0))
-                self.cloud_layer.add(colour)
-                self.cloud_layer.add(cloud)
-                self.clouds.append({"colour": colour, "instr": cloud,
-                                    "y": 0.62 + 0.11 * index,
-                                    "speed": 0.010 + 0.005 * index,
-                                    "phase": self.rng.uniform(0, 1),
-                                    "wide": 0.9 + 0.25 * index})
+            # Облака: три облака из мягких пятен ползут по небу и тают в ясный день.
+            self.blob = soft_blob()
+            if self.blob is not None:
+                for index, (row, wide, tall) in enumerate(scenery.CLOUD_ROWS):
+                    cloud = {"y": row,
+                             "speed": 0.007 + 0.004 * index,
+                             "phase": self.rng.uniform(0, 1),
+                             "wide": wide,
+                             "tall": tall,
+                             # Зеркалим и притеняем по-разному: три одинаковых
+                             # силуэта сразу выдают, что это одна картинка.
+                             "mirror": self.rng.choice((-1.0, 1.0)),
+                             "dense": self.rng.uniform(0.78, 1.0),
+                             "parts": []}
+                    for spot in scenery.CLOUD_SHAPE:
+                        colour = Color(0.07, 0.11, 0.19, 0.0)
+                        piece = Rectangle(texture=self.blob)
+                        self.cloud_layer.add(colour)
+                        self.cloud_layer.add(piece)
+                        cloud["parts"].append({"colour": colour, "instr": piece, "spot": spot})
+                    self.clouds.append(cloud)
             # Туман: одна белая пелена на весь кадр, поверх и окон, и облаков.
             self.fog_colour = Color(0.86, 0.90, 0.97, 0.0)
             self.fog_rect = Rectangle(size=(0, 0))
@@ -361,15 +397,23 @@ class WinterScene(Widget):
         self.flash.pos = (self.x, self.y)
         self.flash.size = (width, height)
 
-        # Облака: тёмные пятна ползут по небу; в ясный день их нет вовсе.
+        # Облака: пятна ползут по небу и дышат; в ясный день их нет вовсе.
         cloud_alpha = scenery.clouds(self.weather) if self.effects else 0.0
-        for index, cloud in enumerate(self.clouds):
+        tint = scenery.cloud_tint(self.period)
+        for cloud in self.clouds:
             cloud["phase"] = (cloud["phase"] + dt * cloud["speed"]) % 1.0
             span = width * cloud["wide"]
-            cloud["instr"].size = (span, height * 0.22)
-            cloud["instr"].pos = (self.x + cloud["phase"] * (width + span) - span,
-                                  self.y + height * cloud["y"] - height * 0.11)
-            cloud["colour"].a = cloud_alpha * (0.30 + 0.12 * index)
+            tall = height * cloud["tall"]
+            left = self.x + cloud["phase"] * (width + span * 2) - span * 2
+            middle = self.y + height * cloud["y"] + math.sin(self.t / 11.0 + cloud["y"] * 9) * dp(3)
+            for part in cloud["parts"]:
+                x, y, wide, high, share = part["spot"]
+                piece = part["instr"]
+                piece.size = (span * wide, tall * high)
+                piece.pos = (left + span * (0.5 + x * cloud["mirror"]) - piece.size[0] / 2,
+                             middle + tall * y - piece.size[1] / 2)
+                colour = part["colour"]
+                colour.rgba = tint + (cloud_alpha * share * cloud["dense"],)
 
         # Туман: белая пелена на весь кадр, дышит медленно.
         self.fog_rect.pos = (self.x, self.y)

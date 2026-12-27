@@ -288,6 +288,48 @@ class NinetiesTest(unittest.TestCase):
         # Сцена тоже обновляется сама, а не только по нажатиям.
         self.assertIn("Clock.schedule_interval(self.refresh_scene, 60)", source)
 
+    def test_clouds_are_soft_and_layered(self):
+        """Облако — несколько мягких пятен, а не один серый овал на всё небо."""
+        import scene as scenery
+
+        # Пять пятен на облако, три облака: у каждого свой силуэт, а не одна клякса.
+        self.assertEqual(len(scenery.CLOUD_SHAPE), 5)
+        self.assertEqual(len(scenery.CLOUD_ROWS), 3)
+        for spot in scenery.CLOUD_SHAPE:
+            self.assertEqual(len(spot), 5)
+            self.assertLessEqual(spot[4], 1.0)          # доля прозрачности
+        # Днём облачность светлее, ночью почти чёрная.
+        day, night = scenery.cloud_tint("day"), scenery.cloud_tint("night")
+        self.assertGreater(sum(day), sum(night))
+        self.assertEqual(scenery.cloud_tint("не время суток"), night)
+        # В сцене это действительно пятна с мягкой текстурой, а не эллипсы.
+        winter = (Path(__file__).with_name("winter.py")).read_text(encoding="utf-8")
+        self.assertIn("def soft_blob(", winter)
+        self.assertIn("Rectangle(texture=self.blob)", winter)
+        self.assertIn("scenery.CLOUD_SHAPE", winter)
+        self.assertNotIn("для index, cloud in enumerate(self.clouds):", winter)
+
+    def test_the_loading_screen_is_alive(self):
+        """Заставка живая: снег, подписи по шагам, и её видно до открытия базы."""
+        source = (Path(__file__).with_name("main.py")).read_text(encoding="utf-8")
+        self.assertIn("def say(self, text):", source)
+        self.assertIn("self.snow = []", source)
+        self.assertIn('self.say_loading("читаем сохранение…")', source)
+        self.assertIn('self.say_loading("ставим город…")', source)
+        # Заставка успевает нарисоваться до того, как поднимется база игры.
+        self.assertIn("Clock.schedule_once(self.open_game, 0.25)", source)
+        # Картинка запуска — тёмная заставка того же цвета, а не светлая картина.
+        spec = (Path(__file__).with_name("buildozer.spec")).read_text(encoding="utf-8")
+        self.assertIn("android.presplash_color = #0B1220", spec)
+        self.assertIn('"deep": "#0B1220"', source)
+
+    def test_the_update_window_knows_numbers_not_strings(self):
+        """«1.10» новее «1.9»: версии сравниваются числами, а не как строки."""
+        import updater
+
+        self.assertTrue(updater.is_newer("1.10", "1.9"))
+        self.assertFalse(updater.is_newer("1.9", "1.10"))
+
     def test_the_profile_is_asked_for_before_anything_else(self):
         """Без профиля игра сначала требует пол и возраст, а не показывает меню."""
         source = (Path(__file__).with_name("main.py")).read_text(encoding="utf-8")
