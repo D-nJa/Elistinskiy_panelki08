@@ -211,14 +211,81 @@ jobs:
           print("notes=" + data["notes"])
           PY
 
+      # Размер и контрольная сумма — единственный способ игроку проверить, что файл
+      # скачался целиком: телефон на оборванной загрузке пишет «пакет повреждён».
+      - name: Prepare the files for the release
+        id: apk
+        run: |
+          FILE=apk/elistinskie-panelki.apk
+          SIZE=$(stat -c %s "$FILE")
+          SHA=$(sha256sum "$FILE" | cut -d' ' -f1)
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          # Что внутри файла: имя пакета и номер сборки видно на странице запуска.
+          AAPT=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/*/aapt2 2>/dev/null | tail -1)
+          if [ -n "$AAPT" ]; then
+            "$AAPT" dump badging "$FILE" | head -1
+          fi
+          echo "$SHA  elistinskie-panelki.apk" > apk/elistinskie-panelki.apk.sha256
+          # Запасной путь: браузеры надёжнее сохраняют zip, чем большой apk. Внутри тот же файл.
+          (cd apk && zip -0 -q elistinskie-panelki-apk.zip elistinskie-panelki.apk)
+          ls -l apk
+
+      - name: Write the release notes
+        env:
+          SIZE: ${{ steps.apk.outputs.size }}
+          SHA: ${{ steps.apk.outputs.sha }}
+        run: |
+          python - "$SIZE" "$SHA" <<'PY'
+          import json, pathlib, sys
+
+          notes = json.loads(pathlib.Path("version.json").read_text(encoding="utf-8"))["notes"]
+          size, sha = sys.argv[1], sys.argv[2]
+          megabyte = f"{int(size) / 1024 / 1024:.1f}".replace(".", ",")
+          extra = f'''---
+
+          ### Как установить
+
+          **Файл:** `elistinskie-panelki.apk` · {megabyte} МБ ({size} байт)  
+          **sha256:** `{sha}`
+
+          Файл ставится поверх старой версии: прогресс, деньги и настройки остаются.
+
+          Если телефон пишет «пакет недействителен (например, повреждён)» — файл скачался
+          не целиком. Удалите его, освободите около 300 МБ и скачайте заново по Wi-Fi;
+          размер и sha256 выше — способ проверить файл. Если не выходит, скачайте
+          `elistinskie-panelki-apk.zip` и распакуйте: внутри тот же APK.
+
+          Начиная с 1.3 все сборки подписаны одним постоянным ключом (`signing/debug.keystore`),
+          поэтому обновления встают поверх и сохранение не теряется. Если стоит версия 1.2
+          или старее (те сборки подписывались одноразовым ключом), Android один раз откажется
+          ставить обновление — игру нужно один раз удалить и поставить заново.
+          '''
+          pathlib.Path("notes.md").write_text(notes.strip() + "\n" + extra, encoding="utf-8")
+          PY
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v${{ steps.version.outputs.version }}"
-          NOTES="$(python -c 'import json;print(json.load(open("version.json", encoding="utf-8"))["notes"])')"
+          FILES="apk/elistinskie-panelki.apk apk/elistinskie-panelki.apk.sha256 apk/elistinskie-panelki-apk.zip version.json"
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" apk/elistinskie-panelki.apk version.json --clobber
+            gh release upload "$TAG" $FILES --clobber
+            gh release edit "$TAG" --notes-file notes.md
           else
-            gh release create "$TAG" apk/elistinskie-panelki.apk version.json               --title "Элистинские панельки ${{ steps.version.outputs.version }}"               --notes "$NOTES" --latest
+            gh release create "$TAG" $FILES               --title "Элистинские панельки ${{ steps.version.outputs.version }}"               --notes-file notes.md --latest
           fi
+
+      # Сервер мог недописать файл или вовсе не принять его: проверяем, что лежит ровно то, что собрали.
+      - name: Check the published file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ steps.version.outputs.version }}"
+          SIZE=$(gh release view "$TAG" --json assets -q '.assets[] | select(.name=="elistinskie-panelki.apk") | .size')
+          test "$SIZE" = "${{ steps.apk.outputs.size }}" || {
+            echo "::error title=Плохой APK в релизе::На сервере $SIZE байт вместо ${{ steps.apk.outputs.size }}"
+            exit 1
+          }
+          echo "::notice title=Релиз $TAG готов::APK $SIZE байт · sha256 ${{ steps.apk.outputs.sha }}"
